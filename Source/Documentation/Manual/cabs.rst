@@ -1074,6 +1074,37 @@ non-linear scale, such as speedometers whose scale changes part-way or asymmetri
   is used.
 - It only applies to 2D cabs. In 3D cabs, the needle follows the animation of the shape.
 
+``ORTSScalePoints`` can also be added to a ``Gauge``. In this case, each point is a pair of position and value. The
+position is a percentage of the length of the gauge, where 0 is the end that corresponds to the minimum value and 100
+is the end that corresponds to the maximum value::
+
+    Gauge (
+        Type ( ORTS_SIGNED_TRACTION_BRAKING GAUGE )
+        Position ( 100 200 10 120 )
+        Graphic ( bar.ace )
+        Style ( SOLID )
+        ScaleRange ( -150 300 )
+        ORTSScalePoints (
+              0 -150
+             50    0
+            100  300
+        )
+        Units ( KILO_NEWTONS )
+        Orientation ( 1 )
+        DirIncrease ( 0 )
+        PositiveColour ( 1
+            ControlColour ( 0 0 255 )
+        )
+        NegativeColour ( 1
+            ControlColour ( 255 255 0 )
+        )
+    )
+
+- Values must be in increasing order and in the units of the gauge, and ``ScaleRange`` must cover all points.
+- If the scale has negative values, gauges of style ``SOLID`` and ``LIQUID`` are filled from the position of value 0.
+- If ``ORTSScalePoints`` is missing or not valid, the scale of the gauge is linear.
+- It only applies to 2D cabs.
+
 Next is an example of a control animation, this one is a simple 3 frame 
 animation. The examples shown in the following images are the two rotary 
 switches to the right of the two lower brake gauges, both being 3 position. 

@@ -1754,6 +1754,15 @@ namespace Orts.Viewer3D.RollingStock
             ScaleToScreen = (float)Viewer.CabWidthPixels / 640 * Scale;
 
             var rangeFraction = GetRangeFraction();
+            if (ControlDial.ScalePoints != null)
+            {
+                // The interpolator extrapolates outside of its range, so limit the value to stop the needle at the first and last points
+                var value = (float)(ControlDial.MinValue + rangeFraction * (ControlDial.MaxValue - ControlDial.MinValue));
+                value = MathHelper.Clamp(value, ControlDial.ScalePoints.MinX(), ControlDial.ScalePoints.MaxX());
+                Rotation = MathHelper.WrapAngle(MathHelper.ToRadians(ControlDial.ScalePoints[value]));
+                return;
+            }
+
             var direction = ControlDial.Direction == 0 ? 1 : -1;
             var rangeDegrees = direction * (ControlDial.ToDegree - ControlDial.FromDegree);
             while (rangeDegrees <= 0)

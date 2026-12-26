@@ -1041,6 +1041,39 @@ displays.
         DirIncrease ( 0 ) 
     )
 
+.. index::
+   single: ORTSScalePoints
+
+By default, the needle of a ``Dial`` moves linearly between the two angles defined in ``ScalePos``. For dials with a
+non-linear scale, such as speedometers whose scale changes part-way or asymmetric ammeters, the optional parameter
+``ORTSScalePoints`` can be added to define as many points as needed. Each point is a pair of angle and value::
+
+    Dial (
+        Type ( SPEEDOMETER DIAL )
+        Position ( 549 156 10 50 )
+        Graphic ( Speed_recorder_needle_2.01.ace )
+        Style ( NEEDLE )
+        ScaleRange ( 0 400 )
+        ScalePos ( 216 144 )
+        ORTSScalePoints (
+            216   0
+            312 100
+             48 200
+            144 400
+        )
+        Units ( KM_PER_HOUR )
+        Pivot ( 38 )
+        DirIncrease ( 0 )
+    )
+
+- Angles are in degrees, as in ``ScalePos``. Values are in the units of the dial, and must be in increasing order.
+- The needle moves linearly between each pair of points, in the direction set by ``DirIncrease``. If two consecutive
+  points have the same angle, the needle doesn't move between them.
+- The needle stops at the first and last points. Values are also limited by ``ScaleRange``, so it must cover all points.
+- ``ORTSScalePoints`` replaces ``ScalePos``. If it is not valid, a warning is written to the log file and ``ScalePos``
+  is used.
+- It only applies to 2D cabs. In 3D cabs, the needle follows the animation of the shape.
+
 Next is an example of a control animation, this one is a simple 3 frame 
 animation. The examples shown in the following images are the two rotary 
 switches to the right of the two lower brake gauges, both being 3 position. 

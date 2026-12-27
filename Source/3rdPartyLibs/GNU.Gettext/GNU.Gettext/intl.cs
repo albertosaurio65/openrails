@@ -588,6 +588,20 @@ namespace GNU.Gettext
     public class GettextResourceSet : ResourceSet
     {
 
+        // ResourceSet.Table is not available in .NET Core, so the translations are kept here.
+        // The generated satellite assemblies fill it in ReadResources().
+        new protected Hashtable Table = new Hashtable();
+
+        public override Object GetObject(String name)
+        {
+            return Table[name] ?? base.GetObject(name);
+        }
+
+        public override Object GetObject(String name, bool ignoreCase)
+        {
+            return Table[name] ?? base.GetObject(name, ignoreCase);
+        }
+
         /// <summary>
         /// Creates a new message catalog. When using this constructor, you
         /// must override the <c>ReadResources</c> method, in order to initialize

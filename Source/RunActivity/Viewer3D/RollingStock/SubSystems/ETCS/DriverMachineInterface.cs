@@ -19,6 +19,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
@@ -99,9 +100,15 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         /// If false, the screen must be tactile.
         /// </summary>
         public bool IsSoftLayout;
+        /// <summary>
+        /// Angle of the display in 2D cabs, in radians. It is rotated around its upper left corner.
+        /// </summary>
+        public float Rotation;
+        public Matrix? DrawTransform { get; private set; }
         public DMIWindow ActiveWindow;
         DMIButton ActiveButton;
         DMIWindow ActiveButtonWindow;
+        Point? PressedKeyPosition;
 
         /// <summary>
         /// Window requested by the TCS that is currently being shown
@@ -187,6 +194,12 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             else if (!(cvcScreen.CustomParameters.TryGetValue("mode", out var mode) && Enum.TryParse(mode, ignoreCase: true, out CurrentDMIMode))) 
                 CurrentDMIMode = DMIMode.FullSize;
 
+            if (control is CVCScreen && (control as CVCScreen).CustomParameters.TryGetValue("softkeys", out var softKeys) && softKeys == "1")
+            {
+                if (CurrentDMIMode == DMIMode.FullSize) IsSoftLayout = true;
+                else Trace.TraceWarning("Ignored SoftKeys parameter of ETCS display, as it is only available in FullSize mode");
+            }
+
             Width = ScreenSizes[CurrentDMIMode].Width;
             Height = ScreenSizes[CurrentDMIMode].Height;
 
@@ -205,7 +218,8 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
 
         public void ShowSubwindow(DMISubwindow window)
         {
-            AddToLayout(window, new Point(window.FullScreen && !IsSplitScreen ? 0 : RightAreaX, 15));
+            if (IsSoftLayout) AddToLayout(window, Point.Zero);
+            else AddToLayout(window, new Point(window.FullScreen && !IsSplitScreen ? 0 : RightAreaX, 15));
         }
         public void AddToLayout(DMIWindow window, Point position)
         {
@@ -322,6 +336,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             if (HasAcknowledgementAreas) Acknowledgements.Update(currentStatus);
             UpdateSubwindow(currentStatus);
             UpdateSplitScreen(currentStatus);
+            if (IsSoftLayout) UpdatePressedKey(currentStatus);
 
             foreach (var area in Windows)
             {
@@ -351,8 +366,10 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 ColorTexture = new Texture2D(spriteBatch.GraphicsDevice, 1, 1);
                 ColorTexture.SetData(new[] { Color.White });
             }
+            if (Rotation == 0) DrawTransform = null;
+            else DrawTransform = Matrix.CreateTranslation(-position.X, -position.Y, 0) * Matrix.CreateRotationZ(Rotation) * Matrix.CreateTranslation(position.X, position.Y, 0);
             spriteBatch.End();
-            spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.LinearWrap, null, null, null); // TODO: Handle brightness via DMI shader
+            spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.LinearWrap, null, null, null, DrawTransform); // TODO: Handle brightness via DMI shader
             if (!Active) return;
             foreach (var area in Windows)
             {
@@ -372,9 +389,12 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 if (area is DMIButton button && button.Visible) yield return (ActiveWindow, button);
             }
             if (ActiveWindow == ETCSDefaultWindow || ActiveWindow.FullScreen) yield break;
+            // If there are physical keys, windows also use the ones below the screen
+            int right = IsSoftLayout ? RightAreaX : ActiveWindow.Position.X;
+            int bottom = IsSoftLayout ? DMISoftKeys.F(1).Y : Height;
             foreach (var area in ETCSDefaultWindow.SubAreas)
             {
-                if (area is DMIButton button && button.Visible && button.Position.X + button.Width <= ActiveWindow.Position.X) yield return (ETCSDefaultWindow, button);
+                if (area is DMIButton button && button.Visible && button.Position.X + button.Width <= right && button.Position.Y + button.Height <= bottom) yield return (ETCSDefaultWindow, button);
             }
         }
         /// <summary>
@@ -459,6 +479,16 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 ActiveButton = null;
             }
             pressedButton?.PressedAction?.Invoke();
+        }
+        /// <summary>
+        /// Physical keys have the same effect as pressing the screen next to them
+        /// </summary>
+        void UpdatePressedKey(ETCSStatus status)
+        {
+            var position = DMISoftKeys.GetCenter(status.PressedKey);
+            if (PressedKeyPosition.HasValue && PressedKeyPosition != position) HandleMouseInput(false, PressedKeyPosition.Value.X, PressedKeyPosition.Value.Y);
+            PressedKeyPosition = position;
+            if (position.HasValue) HandleMouseInput(true, position.Value.X, position.Value.Y);
         }
         public void ExitWindow(DMIWindow window)
         {
@@ -547,11 +577,22 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 MenuBar = new MenuBar(dmi);
                 foreach (int i in Enumerable.Range(0, MenuBar.Buttons.Count))
                 {
-                    AddToLayout(MenuBar.Buttons[i], new Point(startPos + 246, 15 + 50 * i));
+                    AddToLayout(MenuBar.Buttons[i], DMI.IsSoftLayout ? DMISoftKeys.F(i + 1) : new Point(startPos + 246, 15 + 50 * i));
                 }
             }
+            if (DMI.IsSoftLayout) AddSoftKeys(dmi);
             // Has to be the last one, to give priority to any other sensitive area
             DrivingInformation?.AddToggleButton(this, DMI.IsSoftLayout ? 0 : 15);
+        }
+        void AddSoftKeys(DriverMachineInterface dmi)
+        {
+            AddToLayout(new DMISoftKey(DrivingInformation.ToggleButton, "DR_01.bmp", "DR_01.bmp", DMISoftKeys.FWidth, DMISoftKeys.FHeight, dmi) { HideIfDisabled = true }, DMISoftKeys.F(7));
+            AddToLayout(new DMISoftKey(MonitoringInformation.GeographicalPosition, "DR_03.bmp", "DR_03.bmp", DMISoftKeys.FWidth, DMISoftKeys.FHeight, dmi) { HideIfDisabled = true }, DMISoftKeys.F(8));
+            AddToLayout(new DMISoftKey(PlanningWindow.ButtonScaleDown, "NA_08.bmp", "NA_10.bmp", DMISoftKeys.FWidth, DMISoftKeys.FHeight, dmi), DMISoftKeys.F(9));
+            AddToLayout(new DMISoftKey(PlanningWindow.ButtonScaleUp, "NA_07.bmp", "NA_09.bmp", DMISoftKeys.FWidth, DMISoftKeys.FHeight, dmi), DMISoftKeys.F(10));
+            AddToLayout(new DMISoftKey(MessageArea.ButtonScrollUp, "NA_13.bmp", "NA_15.bmp", DMISoftKeys.HWidth, DMISoftKeys.HHeight, dmi), DMISoftKeys.H(5));
+            AddToLayout(new DMISoftKey(MessageArea.ButtonScrollDown, "NA_14.bmp", "NA_16.bmp", DMISoftKeys.HWidth, DMISoftKeys.HHeight, dmi), DMISoftKeys.H(6));
+            AddToLayout(new DMIAcknowledgeKey(dmi), DMISoftKeys.H(7));
         }
         public override void PrepareFrame(ETCSStatus status)
         {
@@ -835,6 +876,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         readonly int FontHeightWindowTitle = 12;
         // Height of the empty space above the window
         const int TopMargin = 15;
+        Color WindowColor => DMI.BlackWhiteTheme ? Color.Black : ColorBackground;
         protected readonly DMIIconButton CloseButton;
         /// <summary>
         /// Position of the fields and the keyboard inside the window
@@ -848,20 +890,25 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         /// The left half of this window is shown in another display
         /// </summary>
         public readonly bool UsesLeftDisplay;
-        public DMISubwindow(string title, bool fullScreen, DriverMachineInterface dmi) : base(dmi, fullScreen && !dmi.IsSplitScreen ? 640 : 306, 450)
+        protected bool IsSoftLayout => DMI.IsSoftLayout;
+        // Size of the buttons to close the window or to change the page
+        protected int NavigationButtonWidth => IsSoftLayout ? DMISoftKeys.HWidth : 82;
+        protected int NavigationButtonHeight => IsSoftLayout ? DMISoftKeys.HHeight : 50;
+        public DMISubwindow(string title, bool fullScreen, DriverMachineInterface dmi) : base(dmi, dmi.IsSoftLayout || fullScreen && !dmi.IsSplitScreen ? 640 : 306, dmi.IsSoftLayout ? 480 : 450)
         {
             WindowTitle = title;
             FullScreen = fullScreen;
             UsesLeftDisplay = fullScreen && dmi.IsSplitScreen && dmi.LeftDisplayAvailable;
             IsSplit = fullScreen && dmi.IsSplitScreen && !UsesLeftDisplay;
-            InputAreaX = fullScreen && !dmi.IsSplitScreen ? 334 : 0;
+            InputAreaX = IsSoftLayout || fullScreen && !dmi.IsSplitScreen ? 334 : 0;
             // The upper part of the window is used by the fields, so the title is located above it
             if (IsSplit) FontHeightWindowTitle = 10;
-            CloseButton = new DMIIconButton("NA_11.bmp", "NA_12.bmp", Viewer.Catalog.GetString("Close"), true, () => dmi.CloseWindowPressed(this), 82, 50, dmi);
+            CloseButton = new DMIIconButton("NA_11.bmp", "NA_12.bmp", Viewer.Catalog.GetString("Close"), true, () => dmi.CloseWindowPressed(this), NavigationButtonWidth, NavigationButtonHeight, dmi);
             CloseButton.Enabled = true;
-            BackgroundColor = DMI.BlackWhiteTheme ? Color.Black : ColorBackground;
+            // The left half of the screen is still visible, so the background is drawn separately
+            if (!IsSoftLayout || FullScreen) BackgroundColor = WindowColor;
             SetFont();
-            AddToLayout(CloseButton, new Point(InputAreaX, 400));
+            AddToLayout(CloseButton, IsSoftLayout ? DMISoftKeys.H(3) : new Point(InputAreaX, 400));
         }
         public override void ScaleChanged()
         {
@@ -876,10 +923,17 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         public override void Draw(SpriteBatch spriteBatch, Point drawPosition)
         {
             if (!Visible) return;
+            if (IsSoftLayout && !FullScreen)
+            {
+                int bottom = DMISoftKeys.F(1).Y;
+                DrawRectangle(spriteBatch, drawPosition, InputAreaX, 0, Width - InputAreaX, bottom, WindowColor);
+                DrawRectangle(spriteBatch, drawPosition, 0, bottom, Width, Height - bottom, WindowColor);
+            }
             base.Draw(spriteBatch, drawPosition);
             if (UsesLeftDisplay) return;
             if (IsSplit) DrawRectangle(spriteBatch, drawPosition, 0, -TopMargin, Width, TopMargin, Color.Black);
-            else DrawRectangle(spriteBatch, drawPosition, 0, 0, FullScreen ? 334 : 306, 24, Color.Black);
+            else if (FullScreen) DrawRectangle(spriteBatch, drawPosition, 0, 0, 334, 24, Color.Black);
+            else DrawRectangle(spriteBatch, drawPosition, InputAreaX, 0, IsSoftLayout ? DMISoftKeys.H(1).X - InputAreaX : 306, 24, Color.Black);
             int x = drawPosition.X + (int)Math.Round(WindowTitleText.Position.X * Scale);
             int y = drawPosition.Y + (int)Math.Round(WindowTitleText.Position.Y * Scale);
             WindowTitleText.Draw(spriteBatch, new Point(x, y));
@@ -893,7 +947,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             WindowTitle = s;
             string text = GetSingleLine(s);
             int length = (int)(WindowTitleFont.MeasureString(text) / Scale);
-            int x = FullScreen && !IsSplit ? (334 - length - 5) : 5;
+            int x = FullScreen && !IsSplit ? (334 - length - 5) : InputAreaX + 5;
             int y = IsSplit ? (int)Math.Round((-TopMargin - WindowTitleFont.Height / Scale) / 2) : (24 - FontHeightWindowTitle) / 2;
             WindowTitleText = new TextPrimitive(new Point(x, y), ColorGrey, text, WindowTitleFont);
         }
@@ -1021,6 +1075,93 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             DrawSymbol(spriteBatch, tex.Texture, drawPosition, tex.Position.X, tex.Position.Y);
         }
     }
+    /// <summary>
+    /// Layout of the keys when the DMI is controlled using physical buttons.
+    /// F1 to F10 are located below the screen, and H1 to H7 at its right side.
+    /// </summary>
+    public static class DMISoftKeys
+    {
+        public const int FWidth = 64;
+        public const int FHeight = 50;
+        public const int HWidth = 40;
+        public const int HHeight = 64;
+        // H7 is bigger than the others
+        public const int H7Height = 82;
+        public static Point F(int number) => new Point(FWidth * (number - 1), 430);
+        public static Point H(int number) => new Point(600, number == 1 ? 0 : 28 + HHeight * (number - 2));
+        /// <summary>
+        /// Get the center of a key from its name (e.g. F1)
+        /// </summary>
+        public static Point? GetCenter(string key)
+        {
+            if (string.IsNullOrEmpty(key) || !int.TryParse(key.Substring(1), out int number) || number < 1) return null;
+            if (key[0] == 'F' && number <= 10) return F(number) + new Point(FWidth / 2, FHeight / 2);
+            if (key[0] == 'H' && number <= 7) return H(number) + new Point(HWidth / 2, number == 1 ? 14 : HHeight / 2);
+            return null;
+        }
+    }
+    /// <summary>
+    /// Key that does the same as other button of the screen
+    /// </summary>
+    public class DMISoftKey : DMIIconButton
+    {
+        readonly DMIButton Source;
+        public bool HideIfDisabled;
+        public DMISoftKey(DMIButton source, string enabledSymbol, string disabledSymbol, int width, int height, DriverMachineInterface dmi) :
+            base(enabledSymbol, disabledSymbol, source.DisplayName, source.UpType, () => source.PressedAction?.Invoke(), width, height, dmi)
+        {
+            Source = source;
+        }
+        public override void PrepareFrame(ETCSStatus status)
+        {
+            Enabled = Source.Enabled && Source.Visible;
+            Visible = Source.Visible && (Enabled || !HideIfDisabled);
+        }
+    }
+    /// <summary>
+    /// Key to acknowledge any request
+    /// </summary>
+    public class DMIAcknowledgeKey : DMIIconButton
+    {
+        public DMIAcknowledgeKey(DriverMachineInterface dmi) :
+            base("DR_04.bmp", "DR_04.bmp", Viewer.Catalog.GetString("Acknowledge"), true, () => dmi.Acknowledgements.Acknowledge(), DMISoftKeys.HWidth, DMISoftKeys.H7Height, dmi)
+        {
+        }
+        public override void PrepareFrame(ETCSStatus status)
+        {
+            Enabled = Visible = FlashingFrame = DMI.Acknowledgements.Active != DMIAcknowledgement.None;
+            DelayType = DMI.Acknowledgements.IsDelayed(status);
+        }
+    }
+    /// <summary>
+    /// Description of a key which only shows a number
+    /// </summary>
+    public class DMIKeyLabel : DMIArea
+    {
+        public const int RowHeight = 24;
+        const int FontHeight = 12;
+        readonly DMIButton Key;
+        readonly string Caption;
+        TextPrimitive Text;
+        public DMIKeyLabel(string number, string caption, DMIButton key, DriverMachineInterface dmi) : base(dmi, 266, RowHeight)
+        {
+            Key = key;
+            Caption = number + " - " + GetSingleLine(caption);
+            ScaleChanged();
+        }
+        public override void ScaleChanged()
+        {
+            var font = GetFont(FontHeight);
+            Text = new TextPrimitive(new Point(15, (int)Math.Round((Height - font.Height / Scale) / 2)), ColorGrey, Caption, font);
+        }
+        public override void Draw(SpriteBatch spriteBatch, Point drawPosition)
+        {
+            base.Draw(spriteBatch, drawPosition);
+            var text = Text;
+            text.Color = Key.Enabled ? ColorGrey : ColorDarkGrey;
+            DrawText(spriteBatch, drawPosition, text);
+        }
+    }
     public class DMITextLabel : DMIArea
     {
         readonly string Caption;
@@ -1144,36 +1285,47 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                     DMI.SizeTo(DrawPosition.Width, DrawPosition.Height);
                     DrawPosition.X -= DMI.Width / 2;
                     DrawPosition.Y -= DMI.Height / 2;
+                    DMI.Rotation = 0;
                     DMI.ETCSDefaultWindow.BackgroundColor = ColorBackground;
                 }
                 else
                 {
                     DMI.SizeTo(DrawPosition.Width, DrawPosition.Height);
+                    DMI.Rotation = (Control as CVCScreen).Rotation;
                     DMI.ETCSDefaultWindow.BackgroundColor = Color.Transparent;
                 }
             }
             DMI.PrepareFrame(elapsedTime.ClockSeconds);
         }
 
+        /// <summary>
+        /// Position of the mouse inside the display
+        /// </summary>
+        Point GetMousePosition()
+        {
+            var position = new Vector2(UserInput.MouseX - DrawPosition.X, UserInput.MouseY - DrawPosition.Y);
+            if (DMI.Rotation != 0) position = Vector2.Transform(position, Matrix.CreateRotationZ(-DMI.Rotation));
+            return new Point((int)(position.X / DMI.Scale), (int)(position.Y / DMI.Scale));
+        }
+
         public bool IsMouseWithin()
         {
-            int x = (int)((UserInput.MouseX - DrawPosition.X) / DMI.Scale);
-            int y = (int)((UserInput.MouseY - DrawPosition.Y) / DMI.Scale);
-            if (UserInput.IsMouseRightButtonPressed && new Rectangle(0, 0, DMI.Width, DMI.Height).Contains(x, y)) Zoomed = !Zoomed;
-            var button = DMI.GetButtonAt(x, y).Button;
+            var mouse = GetMousePosition();
+            if (UserInput.IsMouseRightButtonPressed && new Rectangle(0, 0, DMI.Width, DMI.Height).Contains(mouse)) Zoomed = !Zoomed;
+            var button = DMI.GetButtonAt(mouse.X, mouse.Y).Button;
             return button != null && button.Enabled;
         }
 
         public void HandleUserInput()
         {
-            DMI.HandleMouseInput(UserInput.IsMouseLeftButtonDown, (int)((UserInput.MouseX - DrawPosition.X) / DMI.Scale), (int)((UserInput.MouseY - DrawPosition.Y) / DMI.Scale));
+            var mouse = GetMousePosition();
+            DMI.HandleMouseInput(UserInput.IsMouseLeftButtonDown, mouse.X, mouse.Y);
         }
 
         public string GetControlName()
         {
-            int x = (int)((UserInput.MouseX - DrawPosition.X) / DMI.Scale);
-            int y = (int)((UserInput.MouseY - DrawPosition.Y) / DMI.Scale);
-            return DMI.GetButtonAt(x, y).Button?.DisplayName ?? "";
+            var mouse = GetMousePosition();
+            return DMI.GetButtonAt(mouse.X, mouse.Y).Button?.DisplayName ?? "";
         }
         public string ControlLabel => GetControlName();
 

@@ -2271,6 +2271,8 @@ namespace Orts.Viewer3D.RollingStock
                 case CABViewControlTypes.ORTS_DP_BRAKE:
                 case CABViewControlTypes.ORTS_DP_MORE:
                 case CABViewControlTypes.ORTS_DP_LESS:
+                case CABViewControlTypes.ORTS_ETCS_F:
+                case CABViewControlTypes.ORTS_ETCS_H:
                 case CABViewControlTypes.ORTS_EOT_COMM_TEST:
                 case CABViewControlTypes.ORTS_EOT_DISARM:
                 case CABViewControlTypes.ORTS_EOT_ARM_TWO_WAY:
@@ -2825,6 +2827,13 @@ namespace Orts.Viewer3D.RollingStock
                     if (!ButtonState && buttonState)
                         new DPLessCommand(Viewer.Log);
                     ButtonState = buttonState;
+                    break;
+                case CABViewControlTypes.ORTS_ETCS_F:
+                case CABViewControlTypes.ORTS_ETCS_H:
+                    ButtonState = ChangedValue(ButtonState ? 1 : 0) > 0;
+                    var etcsStatus = Locomotive.TrainControlSystem.ETCSStatus;
+                    if (etcsStatus != null)
+                        etcsStatus.PressedKey = ButtonState ? Control.ControlType.ToString().Substring("ORTS_ETCS_".Length) : null;
                     break;
                 case CABViewControlTypes.ORTS_EOT_COMM_TEST:
                     buttonState = ChangedValue(ButtonState ? 1 : 0) > 0;

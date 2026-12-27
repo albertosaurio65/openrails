@@ -30,17 +30,37 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
     public class Keyboard
     {
         public readonly IList<DMIButton> Keys = new List<DMIButton>();
+        /// <summary>
+        /// If the DMI has physical keys, descriptions of the keys and separate key to delete
+        /// </summary>
+        public readonly IList<DMIKeyLabel> KeyLabels = new List<DMIKeyLabel>();
+        public DMIButton DeleteKey { get; private set; }
         public readonly DMIButton MoreKey;
         public int CurrentKeyPage { get; private set; }
+        public readonly int MaxKeys;
+        protected readonly int KeyWidth;
+        // If there are too many keys, the last one is used to change the page
+        public int KeysPerPage => Keys.Count > MaxKeys ? MaxKeys - 1 : MaxKeys;
         public Keyboard(DataEntryField field)
         {
+            MaxKeys = field.DMI.IsSoftLayout ? 10 : 12;
+            KeyWidth = GetKeyWidth(field.DMI);
             MoreKey = new DMIIconButton("NA_23.bmp", "NA_23.bmp", Viewer.Catalog.GetString("More"), false, () =>
             {
                 CurrentKeyPage++;
-                if (CurrentKeyPage * 11 >= Keys.Count) CurrentKeyPage = 0;
+                if (CurrentKeyPage * KeysPerPage >= Keys.Count) CurrentKeyPage = 0;
                 field.DataEntryWindow.PrepareLayout();
-            }, 102, 50, field.DMI);
+            }, KeyWidth, 50, field.DMI);
             MoreKey.Enabled = true;
+        }
+        public static int GetKeyWidth(DriverMachineInterface dmi) => dmi.IsSoftLayout ? DMISoftKeys.FWidth : 102;
+        protected void AddDeleteKey(DataEntryField field)
+        {
+            bool soft = field.DMI.IsSoftLayout;
+            var key = new DMIIconButton("NA_21.bmp", "NA_21.bmp", Viewer.Catalog.GetString("Delete"), false, () => field.HandleKeyPress("DEL"), soft ? DMISoftKeys.HWidth : KeyWidth, soft ? DMISoftKeys.HHeight : 50, field.DMI);
+            key.Enabled = true;
+            if (soft) DeleteKey = key;
+            else Keys.Add(key);
         }
     }
     public class AlphanumericKeyboard : Keyboard
@@ -53,7 +73,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             TextPrimitive LettersText;
             readonly int FontHeightNumber = 16;
             readonly int FontHeightLetters = 10;
-            public AlphanumericButton(string num, string letters, DataEntryField field) : base(num + " "+ letters, false, () => field.HandleKeyPress(num+ letters), 102, 50, field.DMI, true)
+            public AlphanumericButton(string num, string letters, DataEntryField field) : base(num + " "+ letters, false, () => field.HandleKeyPress(num+ letters), GetKeyWidth(field.DMI), 50, field.DMI, true)
             {
                 Number = num+" ";
                 Letters = letters;
@@ -90,7 +110,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         }
         public AlphanumericKeyboard(DataEntryField field) : base(field)
         {
-            Keys.Add(new DMITextButton("1", "1", false, () => field.HandleKeyPress("1"), 102, 50, field.DMI, 16));
+            Keys.Add(new DMITextButton("1", "1", false, () => field.HandleKeyPress("1"), KeyWidth, 50, field.DMI, 16));
             Keys.Add(new AlphanumericButton("2", "abc", field));
             Keys.Add(new AlphanumericButton("3", "def", field));
             Keys.Add(new AlphanumericButton("4", "ghi", field));
@@ -99,12 +119,13 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             Keys.Add(new AlphanumericButton("7", "pqrs", field));
             Keys.Add(new AlphanumericButton("8", "tuv", field));
             Keys.Add(new AlphanumericButton("9", "wxyz", field));
-            Keys.Add(new DMIIconButton("NA_21.bmp", "NA_21.bmp", Viewer.Catalog.GetString("Delete"), false, () => field.HandleKeyPress("DEL"), 102, 50, field.DMI));
-            Keys.Add(new DMITextButton("0", "0", false, () => field.HandleKeyPress("0"), 102, 50, field.DMI, 16));
+            AddDeleteKey(field);
+            Keys.Add(new DMITextButton("0", "0", false, () => field.HandleKeyPress("0"), KeyWidth, 50, field.DMI, 16));
             foreach (var key in Keys)
             {
                 key.Enabled = true;
             }
+            if (field.DMI.IsSoftLayout) return;
             var dotkey = new DMITextButton(".", ".", false, () => field.HandleKeyPress("."), 102, 50, field.DMI);
             Keys.Add(dotkey);
         }
@@ -116,14 +137,17 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             foreach (int i in Enumerable.Range(1, 10 - 1))
             {
                 string digitname = i.ToString();
-                Keys.Add(new DMITextButton(digitname, digitname, false, () => field.HandleKeyPress(digitname), 102, 50, field.DMI, 16));
+                // There is no key for the decimal point below the screen
+                if (i == 1 && enhanced && field.DMI.IsSoftLayout) Keys.Add(new AlphanumericKeyboard.AlphanumericButton("1", ".", field));
+                else Keys.Add(new DMITextButton(digitname, digitname, false, () => field.HandleKeyPress(digitname), KeyWidth, 50, field.DMI, 16));
             }
-            Keys.Add(new DMIIconButton("NA_21.bmp", "NA_21.bmp", Viewer.Catalog.GetString("Delete"), false, () => field.HandleKeyPress("DEL"), 102, 50, field.DMI));
-            Keys.Add(new DMITextButton("0", "0", false, () => field.HandleKeyPress("0"), 102, 50, field.DMI, 16));
+            AddDeleteKey(field);
+            Keys.Add(new DMITextButton("0", "0", false, () => field.HandleKeyPress("0"), KeyWidth, 50, field.DMI, 16));
             foreach (var key in Keys)
             {
                 key.Enabled = true;
             }
+            if (field.DMI.IsSoftLayout) return;
             var dotkey = new DMITextButton(".", ".", false, () => field.HandleKeyPress("."), 102, 50, field.DMI, 16);
             dotkey.Enabled = enhanced;
             Keys.Add(dotkey);
@@ -139,12 +163,16 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 if (label == null)
                 {
                     Keys.Add(null);
+                    KeyLabels.Add(null);
                     i++;
                     continue;
                 }
-                DMIButton but = new DMITextButton(label, label, false, () => field.HandleKeyPress(label), 102, 50, field.DMI);
+                bool soft = field.DMI.IsSoftLayout;
+                string number = ((keyLabels.Count > MaxKeys ? i % (MaxKeys - 1) : i) + 1).ToString();
+                DMIButton but = new DMITextButton(soft ? number : label, label, false, () => field.HandleKeyPress(label), KeyWidth, 50, field.DMI, soft ? 16 : 12);
                 but.Enabled = true;
                 Keys.Add(but);
+                if (soft) KeyLabels.Add(new DMIKeyLabel(number, label, but, field.DMI));
                 i++;
             }
         }
@@ -182,7 +210,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             List<TextPrimitive> Label = new List<TextPrimitive>();
             readonly int FontHeightDataField = 12;
             string Name;
-            public FieldLabelArea(string name, DriverMachineInterface dmi) : base(dmi, 204, 50)
+            public FieldLabelArea(string name, DriverMachineInterface dmi) : base(dmi, dmi.IsSoftLayout ? 164 : 204, 50)
             {
                 Name = name;
                 BackgroundColor = ColorDarkGrey;
@@ -224,7 +252,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             public bool CursorVisible;
             Rectangle Cursor;
             int CursorIndex;
-            public FieldDataArea(string name, bool hasLabel, DriverMachineInterface dmi) : base(name, true, null, hasLabel ? 102 : 306, 50, dmi)
+            public FieldDataArea(string name, bool hasLabel, DriverMachineInterface dmi) : base(name, true, null, hasLabel ? 102 : (dmi.IsSoftLayout ? 266 : 306), 50, dmi)
             {
                 Data = new TextPrimitive(new Point(10, (Height - FontHeightDataField) / 2), Color.Transparent, "", null);
                 Enabled = true;
@@ -292,11 +320,11 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             DMI = DataEntryWindow.DMI;
 
             DataArea = new FieldDataArea(Name, !singleField, DMI);
-            // The label is also sensitive
-            if (!singleField) DataArea.ExtendedSensitiveArea = new Rectangle(204, 0, 0, 0);
             if (!singleField)
             {
                 LabelArea = new FieldLabelArea(Name, DMI);
+                // The label is also sensitive
+                DataArea.ExtendedSensitiveArea = new Rectangle(LabelArea.Width, 0, 0, 0);
                 SetLabelEchoText();
             }
 
@@ -401,6 +429,9 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         {
             foreach (DMIButton key in Keyboard.Keys)
                 key?.ScaleChanged();
+            foreach (var label in Keyboard.KeyLabels)
+                label?.ScaleChanged();
+            Keyboard.DeleteKey?.ScaleChanged();
             Keyboard.MoreKey.ScaleChanged();
             DataArea.ScaleChanged();
             if (LabelArea != null)
@@ -424,13 +455,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 KeyboardValue = keyname;
                 CursorIndex = KeyboardValue.Length;
             }
-            else if (Keyboard is NumericKeyboard)
-            {
-                if (keyname == "DEL") KeyboardValue = KeyboardValue.Length>0 ? KeyboardValue.Substring(0, KeyboardValue.Length - 1) : "";
-                else KeyboardValue += keyname;
-                CursorIndex = KeyboardValue.Length;
-            }
-            else if (Keyboard is AlphanumericKeyboard)
+            else if (Keyboard is NumericKeyboard || Keyboard is AlphanumericKeyboard)
             {
                 if (keyname == "DEL")
                 {
@@ -467,6 +492,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         int TotalPages => NumPages + (IsSplit ? 1 : 0);
         bool ConfirmationPage;
         int CurrentPage => ConfirmationPage ? NumPages : ActiveField / 4;
+        // If the DMI has physical keys, no field is active (-1) while the driver confirms that data entry is complete
         public int ActiveField;
         public readonly IList<DataEntryField> Fields = new List<DataEntryField>();
         DMIButton[] KeyboardButtons = new DMIButton[12];
@@ -474,6 +500,12 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         DMIButton PrevButton;
         public readonly DMIYesButton YesButton;
         readonly List<DMIButton> ExtraButtons = new List<DMIButton>();
+        // Used only if the DMI has physical keys
+        readonly List<DMIButton> ExtraKeys = new List<DMIButton>();
+        readonly DMIButton EnterKey;
+        readonly DMIButton YesKey;
+        readonly DMIButton UpKey;
+        readonly DMIButton DownKey;
         bool WaitingCheckResult;
         DMIFieldCheckResult LastCheckResult;
         DMITextLabel DataEntryCompleteLabel;
@@ -527,8 +559,8 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             }
             if (FullScreen)
             {
-                NextButton = new DMIIconButton("NA_17.bmp", "NA_18.2.bmp", Viewer.Catalog.GetString("Next"), true, () => SetPage(CurrentPage + 1), 82, 50, dmi);
-                PrevButton = new DMIIconButton("NA_18.bmp", "NA_19.bmp", Viewer.Catalog.GetString("Previous"), true, () => SetPage(CurrentPage - 1), 82, 50, dmi);
+                NextButton = new DMIIconButton("NA_17.bmp", "NA_18.2.bmp", Viewer.Catalog.GetString("Next"), true, () => SetPage(CurrentPage + 1), NavigationButtonWidth, NavigationButtonHeight, dmi);
+                PrevButton = new DMIIconButton("NA_18.bmp", "NA_19.bmp", Viewer.Catalog.GetString("Previous"), true, () => SetPage(CurrentPage - 1), NavigationButtonWidth, NavigationButtonHeight, dmi);
                 DataEntryCompleteLabel = new DMITextLabel(Viewer.Catalog.GetStringFmt("{0} entry complete?", Title), IsSplit ? 306 : 334, 50, dmi);
                 YesButton = new DMIYesButton(IsSplit ? 306 : 334, dmi);
                 YesButton.PressedAction = () =>
@@ -585,11 +617,24 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                     SendData(overrideOperational);
                 };
                 YesButton.ExtendedSensitiveArea = new Rectangle(0, 50, 0, 0);
+                if (IsSoftLayout)
+                {
+                    YesKey = new DMITextButton(Viewer.Catalog.GetString("Yes"), Viewer.Catalog.GetString("Yes"), true, () => YesButton.PressedAction(), DMISoftKeys.FWidth, DMISoftKeys.FHeight, dmi);
+                    UpKey = new DMIIconButton("NA_13.bmp", "NA_15.bmp", Viewer.Catalog.GetString("Previous"), true, () => MoveCursor(-1), DMISoftKeys.HWidth, DMISoftKeys.HHeight, dmi);
+                    DownKey = new DMIIconButton("NA_14.bmp", "NA_16.bmp", Viewer.Catalog.GetString("Next"), true, () => MoveCursor(1), DMISoftKeys.HWidth, DMISoftKeys.HHeight, dmi);
+                }
                 UpdatePageButtons();
             }
+            if (IsSoftLayout) EnterKey = new DMIIconButton("NA_20.bmp", "NA_20.bmp", Viewer.Catalog.GetString("Accept"), true, () => FieldSelected(ActiveField), DMISoftKeys.HWidth, DMISoftKeys.H7Height, dmi);
             foreach (var button in Definition.ExtraButtons)
             {
-                ExtraButtons.Add(MenuWindow.CreateButton(button, Definition.ExtraButtonWidth, dmi));
+                if (!IsSoftLayout) ExtraButtons.Add(MenuWindow.CreateButton(button, Definition.ExtraButtonWidth, dmi));
+                else if (!FullScreen) ExtraButtons.Add(MenuWindow.CreateButton(button, DMISoftKeys.HWidth, dmi, DMISoftKeys.HHeight, 10));
+                else
+                {
+                    ExtraButtons.Add(MenuWindow.CreateButton(button, DMISoftKeys.FWidth, dmi));
+                    ExtraKeys.Add(MenuWindow.CreateButton(button, DMISoftKeys.FWidth, dmi));
+                }
             }
             PrepareLayout();
             Visible = true;
@@ -601,6 +646,10 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             {
                 if (ExtraButtons[i] != null) ExtraButtons[i].Enabled = Definition.ExtraButtons[i].Enabled;
             }
+            for (int i = 0; i < ExtraKeys.Count; i++)
+            {
+                if (ExtraKeys[i] != null) ExtraKeys[i].Enabled = Definition.ExtraButtons[i].Enabled;
+            }
             var result = Definition.CheckResult;
             if (result != LastCheckResult)
             {
@@ -608,7 +657,17 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 if (result != null) HandleCheckResult(result);
             }
             base.PrepareFrame(status);
-            Fields[ActiveField].UpdateCursor();
+            if (ActiveField >= 0) Fields[ActiveField].UpdateCursor();
+            if (EnterKey != null && ActiveField >= 0)
+            {
+                EnterKey.Enabled = Fields[ActiveField].DataArea.Enabled;
+                EnterKey.DelayType = Fields[ActiveField].DataArea.DelayType;
+            }
+            if (YesKey != null)
+            {
+                YesKey.Enabled = YesButton.Enabled;
+                YesKey.DelayType = YesButton.DelayType;
+            }
         }
         public override void Draw(SpriteBatch spriteBatch, Point drawPosition)
         {
@@ -647,10 +706,10 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             {
                 if (i != ActiveField) Fields[i].SetSelected(false);
             }
-            Fields[ActiveField].SetSelected(true);
+            if (ActiveField >= 0) Fields[ActiveField].SetSelected(true);
             if (!FullScreen)
             {
-                Fields[0].DataArea.Position = new Point(0, 50);
+                Fields[0].DataArea.Position = new Point(InputAreaX, 50);
                 areas.Add(Fields[0].DataArea);
             }
             else
@@ -658,15 +717,17 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 if (TotalPages > 1)
                 {
                     SetTitle(Title + " (" + (CurrentPage + 1) + "/" + TotalPages + ")");
-                    PrevButton.Position = new Point(InputAreaX + 82, 400);
-                    NextButton.Position = new Point(InputAreaX + 164, 400);
-                    areas.Add(NextButton);
-                    areas.Add(PrevButton);
+                    PrevButton.Position = IsSoftLayout ? DMISoftKeys.H(3) : new Point(InputAreaX + 82, 400);
+                    NextButton.Position = IsSoftLayout ? DMISoftKeys.H(4) : new Point(InputAreaX + 164, 400);
+                    // The same key is used to close the window and to return to the previous page
+                    if (IsSoftLayout && CurrentPage > 0) areas.Remove(CloseButton);
+                    if (!IsSoftLayout || CurrentPage + 1 < TotalPages) areas.Add(NextButton);
+                    if (!IsSoftLayout || CurrentPage > 0) areas.Add(PrevButton);
                 }
                 if (!UsesLeftDisplay && (!IsSplit || ConfirmationPage))
                 {
                     // In split screens, the last row is used by the navigation buttons
-                    int y = IsSplit ? 300 : 350;
+                    int y = IsSplit ? 300 : (IsSoftLayout ? 330 : 350);
                     DataEntryCompleteLabel.Position = new Point(0, y);
                     YesButton.Position = new Point(0, y + 50);
                     areas.Add(DataEntryCompleteLabel);
@@ -680,28 +741,25 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                     areas.Add(Fields[i].DataArea);
                 }
             }
+            if (IsSoftLayout) PrepareSoftKeys(areas);
             for (int i = 0; i < 12; i++)
             {
                 KeyboardButtons[i] = null;
             }
-            DataEntryField field = Fields[ActiveField];
-            var keyboard = field.Keyboard;
-            for (int i = 0; i < 12; i++)
+            var keyboard = ActiveField >= 0 ? Fields[ActiveField].Keyboard : null;
+            for (int i = 0; keyboard != null && i < keyboard.KeysPerPage; i++)
             {
-                if (i == 11 && keyboard.Keys.Count > 12)
-                {
-                    KeyboardButtons[11] = keyboard.MoreKey;
-                    break;
-                }
-                else if (i+keyboard.CurrentKeyPage*11 < keyboard.Keys.Count) KeyboardButtons[i] = field.Keyboard.Keys[i + keyboard.CurrentKeyPage * 11];
+                int key = i + keyboard.CurrentKeyPage * keyboard.KeysPerPage;
+                if (key < keyboard.Keys.Count) KeyboardButtons[i] = keyboard.Keys[key];
             }
+            if (keyboard != null && keyboard.KeysPerPage < keyboard.MaxKeys) KeyboardButtons[keyboard.MaxKeys - 1] = keyboard.MoreKey;
             for (int i = 0; !ConfirmationPage && i < KeyboardButtons.Length; i++)
             {
                 if (KeyboardButtons[i] == null) continue;
-                KeyboardButtons[i].Position = new Point(InputAreaX + i % 3 * 102, 200 + 50 * (i / 3));
+                KeyboardButtons[i].Position = IsSoftLayout ? DMISoftKeys.F(i + 1) : new Point(InputAreaX + i % 3 * 102, 200 + 50 * (i / 3));
                 areas.Add(KeyboardButtons[i]);
             }
-            for (int i = 0; i < ExtraButtons.Count; i++)
+            for (int i = 0; !IsSoftLayout && i < ExtraButtons.Count; i++)
             {
                 if (ExtraButtons[i] == null) continue;
                 ExtraButtons[i].Position = new Point(InputAreaX + 306 - Definition.ExtraButtonWidth * (ExtraButtons.Count - i), 400);
@@ -709,6 +767,55 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             }
             foreach (var area in areas) area.Visible = true;
             SubAreas = areas;
+        }
+        /// <summary>
+        /// Everything can be controlled using the keys around the screen
+        /// </summary>
+        void PrepareSoftKeys(List<DMIArea> areas)
+        {
+            void AddKey(DMIArea key, Point position)
+            {
+                if (key == null) return;
+                key.Position = position;
+                areas.Add(key);
+            }
+            if (ActiveField >= 0)
+            {
+                var keyboard = Fields[ActiveField].Keyboard;
+                for (int i = 0; i < keyboard.KeysPerPage; i++)
+                {
+                    int key = i + keyboard.CurrentKeyPage * keyboard.KeysPerPage;
+                    if (key < keyboard.KeyLabels.Count) AddKey(keyboard.KeyLabels[key], new Point(InputAreaX, (FullScreen ? 215 : 165) + DMIKeyLabel.RowHeight * i));
+                }
+                AddKey(keyboard.DeleteKey, DMISoftKeys.H(2));
+                AddKey(EnterKey, DMISoftKeys.H(7));
+            }
+            else AddKey(YesKey, DMISoftKeys.F(3));
+            AddKey(UpKey, DMISoftKeys.H(5));
+            AddKey(DownKey, DMISoftKeys.H(6));
+            int count = ExtraButtons.Count;
+            for (int i = 0; i < count; i++)
+            {
+                if (!FullScreen)
+                {
+                    AddKey(ExtraButtons[i], DMISoftKeys.H(Math.Min(5, 7 - count) + i));
+                    continue;
+                }
+                var position = DMISoftKeys.F(10 - count + i);
+                AddKey(ExtraButtons[i], new Point(position.X, position.Y - DMISoftKeys.FHeight));
+                if (ActiveField < 0) AddKey(ExtraKeys[i], position);
+            }
+        }
+        /// <summary>
+        /// Select the previous or the next field. Between the last and the first one, the driver confirms that data entry is complete
+        /// </summary>
+        void MoveCursor(int direction)
+        {
+            ActiveField += direction;
+            if (ActiveField < -1) ActiveField = Fields.Count - 1;
+            else if (ActiveField >= Fields.Count) ActiveField = -1;
+            UpdatePageButtons();
+            PrepareLayout();
         }
         void SetPage(int page)
         {
@@ -722,6 +829,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         {
             NextButton.Enabled = CurrentPage + 1 < TotalPages;
             PrevButton.Enabled = CurrentPage > 0;
+            if (UpKey != null) UpKey.Enabled = DownKey.Enabled = true;
         }
         /// <summary>
         /// Send all the values to the TCS, which will close the window if they are correct
@@ -747,7 +855,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         }
         void HandleCheckResult(DMIFieldCheckResult result)
         {
-            if (!WaitingCheckResult) return;
+            if (!WaitingCheckResult || ActiveField < 0) return;
             var field = Fields[ActiveField];
             if (field.Name != result.Name) return;
             WaitingCheckResult = false;
@@ -767,7 +875,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         }
         void SelectNextField()
         {
-            ActiveField = ActiveField + 1 < Fields.Count ? ActiveField + 1 : 0;
+            ActiveField = ActiveField + 1 < Fields.Count ? ActiveField + 1 : (IsSoftLayout ? -1 : 0);
             YesButton.Enabled = Fields.All(f => f.Accepted);
             ConfirmationPage = IsSplit && YesButton.Enabled;
             UpdatePageButtons();
@@ -793,6 +901,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 bool skipOperationalCheck = field.DataArea.DelayType;
                 foreach (var f in Fields) f.DataArea.Enabled = false;
                 NextButton.Enabled = PrevButton.Enabled = YesButton.Enabled = false;
+                if (UpKey != null) UpKey.Enabled = DownKey.Enabled = false;
                 WaitingCheckResult = true;
                 DMI.SendDriverAction(new DMIDriverAction(DMIDriverActionType.ValidateField) { WindowTitle = Definition.WindowTitle, Name = field.Name, Value = field.EnteredValue, SkipOperationalCheck = skipOperationalCheck });
             }
@@ -812,8 +921,12 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             PrevButton?.ScaleChanged();
             YesButton?.ScaleChanged();
             DataEntryCompleteLabel?.ScaleChanged();
-            foreach (var button in ExtraButtons)
+            foreach (var button in ExtraButtons.Concat(ExtraKeys))
                 button?.ScaleChanged();
+            EnterKey?.ScaleChanged();
+            YesKey?.ScaleChanged();
+            UpKey?.ScaleChanged();
+            DownKey?.ScaleChanged();
         }
         public void UnlockNavigationButtons()
         {

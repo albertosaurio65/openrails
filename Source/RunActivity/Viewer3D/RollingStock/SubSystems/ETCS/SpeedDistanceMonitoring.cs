@@ -444,7 +444,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
 
             // Apply circular speed gauge shader
             spriteBatch.End();
-            spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, null, DepthStencilState.Default, null, DMI.Shader);
+            spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, null, DepthStencilState.Default, null, DMI.Shader, DMI.DrawTransform);
 
             // Draw gauge needle centre and speed limit markings
 
@@ -452,7 +452,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
 
             // Re-apply DMI shader
             spriteBatch.End();
-            spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.LinearWrap, DepthStencilState.Default, null, null);
+            spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.LinearWrap, DepthStencilState.Default, null, null, DMI.DrawTransform);
 
             // End of spritebatch change Shaders
 

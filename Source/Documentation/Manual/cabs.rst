@@ -58,7 +58,7 @@ instead::
     )
 
 The following commonly used ``MaxSpeed`` or ``ScaleRange`` values can be set
-* 140, 150, 180, 240, 250, 260, 280, 400 for ``KM_PER_HOUR`` unit
+* 140, 150, 160, 180, 200, 240, 250, 260, 280, 400 for ``KM_PER_HOUR`` unit
 * 87, 111, 155, 248 for ``MILES_PER_HOUR`` unit
 The default value is 400 with KM_PER_HOUR unit.
 
@@ -73,6 +73,32 @@ In that case, menus are opened in ``PlanningArea``, and windows that cover the f
 (e.g. train data entry) use both displays at the same time.
 
 A click is heard each time a button of the DMI is pressed.
+
+.. index::
+   single: SoftKeys
+   single: ORTS_ETCS_F
+   single: ORTS_ETCS_H
+
+Some DMIs are controlled using physical keys located around the screen. Add ``SoftKeys 1`` to
+the ``Parameters`` block to use the layout for this kind of displays, where the function of each key
+is shown next to it. It is only available with ``Mode FullSize``. The screen can still be pressed with the mouse.
+
+The physical keys can be added to the cab with controls ``ORTS_ETCS_F1`` to ``ORTS_ETCS_F10``
+(below the screen, from left to right) and ``ORTS_ETCS_H1`` to ``ORTS_ETCS_H7``
+(at the right side of the screen, from top to bottom)::
+
+    TwoState (
+        Type ( ORTS_ETCS_F1 TWO_STATE )
+        Position ( 282 440 20 15 )
+        Graphic ( key.ace )
+        NumFrames ( 2 2 1 )
+        Style ( WHILE_PRESSED )
+        MouseControl ( 1 )
+    )
+
+In 2D cabs, the display can be rotated around its upper left corner adding ``ORTSAngle ( number )``
+to the ``ScreenDisplay`` block. The angle is in degrees, and positive values produce counterclockwise rotation.
+The display is not rotated while it is enlarged with the right mouse button.
 
 Use the ``MaxVisibleSpeed`` to set the highest speed displayed as a number, 
 if literal numbering is undesirable above this number on the circular speed gauge. 

@@ -89,11 +89,20 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             if (pressed && !PreviousButtonPressed) ButtonPressedTime = DMI.CurrentTime;
             if (!pressed && PreviousButtonPressed)
             {
-                // The acknowledgement for SR mode requires to press the button for 2 seconds
-                bool delay = Active == DMIAcknowledgement.Mode && status.ModeToAcknowledge == Mode.SR;
-                if ((!delay || ButtonPressedTime + 2 <= DMI.CurrentTime) && Actions.TryGetValue(Active, out var action)) action();
+                if (!IsDelayed(status) || ButtonPressedTime + 2 <= DMI.CurrentTime) Acknowledge();
             }
             PreviousButtonPressed = pressed;
+        }
+        /// <summary>
+        /// The acknowledgement for SR mode requires to press the button for 2 seconds
+        /// </summary>
+        public bool IsDelayed(ETCSStatus status)
+        {
+            return Active == DMIAcknowledgement.Mode && status.ModeToAcknowledge == Mode.SR;
+        }
+        public void Acknowledge()
+        {
+            if (Actions.TryGetValue(Active, out var action)) action();
         }
         void SetRequested(DMIAcknowledgement type, bool requested)
         {
@@ -235,7 +244,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         readonly SymbolArea LevelArea; // C8
         readonly SymbolArea Brake; // C9
         readonly SymbolArea Radio; // E1
-        readonly DMIButton ToggleButton;
+        public readonly DMIButton ToggleButton;
 
         public DrivingInformation(DriverMachineInterface dmi, DMIWindow window, int top)
         {
@@ -470,7 +479,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         public override void PrepareFrame(ETCSStatus status)
         {
             Enabled = status.GeographicalPositionM >= 0;
-            SetSymbol(Enabled && !PositionShown ? "DR_03.bmp" : null);
+            SetSymbol(Enabled && !PositionShown && !DMI.IsSoftLayout ? "DR_03.bmp" : null);
             int? position = Enabled && PositionShown ? (int?)status.GeographicalPositionM.Value : null;
             BackgroundColor = position.HasValue ? ColorGrey : Color.Transparent;
             if (position == CurrentPosition) return;
@@ -517,10 +526,11 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
     /// </summary>
     public class MonitoringInformation
     {
+        public readonly GeographicalPositionArea GeographicalPosition;
         public MonitoringInformation(DriverMachineInterface dmi, DMIWindow window, Point position)
         {
             window.AddToLayout(new SymbolArea(63, dmi.IsSoftLayout ? 30 : 50, dmi), new Point(position.X, position.Y + 100)); // G11
-            window.AddToLayout(new GeographicalPositionArea(dmi), new Point(position.X + 63, position.Y + 100)); // G12
+            window.AddToLayout(GeographicalPosition = new GeographicalPositionArea(dmi), new Point(position.X + 63, position.Y + 100)); // G12
             window.AddToLayout(new LocalTimeArea(dmi), new Point(position.X + 63 + 120, position.Y + 100)); // G13
         }
         public void Update(ETCSStatus status) { }

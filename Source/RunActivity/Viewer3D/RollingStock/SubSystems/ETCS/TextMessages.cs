@@ -48,6 +48,8 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         readonly int MaxTextLines;
 
         const int RowHeight = 20;
+        // There is no space below the last row if there are physical keys
+        int TextOffset => DMI.IsSoftLayout ? 5 : 0;
 
         readonly TextPrimitive[] DisplayedTexts;
         readonly TextPrimitive[] DisplayedTimes;
@@ -129,12 +131,12 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             int hour = (totalseconds / 3600) % 24;
             int minute = (totalseconds / 60) % 60;
             var text = $"{(hour < 10 ? "0" : "")}{hour}:{(minute < 10 ? "0" : "")}{minute}";
-            DisplayedTimes[row] = new TextPrimitive(new Point(3, (row + 1) * RowHeight - (int)FontHeightTimestamp), Color.White, text, FontTimestamp);
+            DisplayedTimes[row] = new TextPrimitive(new Point(3, (row + 1) * RowHeight - (int)FontHeightTimestamp - TextOffset), Color.White, text, FontTimestamp);
         }
         void SetTextPrimitive(string text, int row, bool isBold)
         {
             var font = isBold ? FontMessageBold : FontMessage;
-            DisplayedTexts[row] = new TextPrimitive(new Point(48, (row + 1) * RowHeight - (int)FontHeightMessage), Color.White, text, font);
+            DisplayedTexts[row] = new TextPrimitive(new Point(48, (row + 1) * RowHeight - (int)FontHeightMessage - TextOffset), Color.White, text, font);
         }
         string[] GetRowSeparated(string text, bool isBold)
         {

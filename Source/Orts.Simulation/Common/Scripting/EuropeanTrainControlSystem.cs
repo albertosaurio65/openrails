@@ -178,6 +178,11 @@ namespace ORTS.Scripting.Api.ETCS
         /// </summary>
         public bool AcknowledgementButtonPressed;
         /// <summary>
+        /// Physical key around the screen that is being pressed (F1 to F10, H1 to H7), or null if there is none.
+        /// Only used if the DMI has the SoftKeys layout
+        /// </summary>
+        public string PressedKey;
+        /// <summary>
         /// True if the service brake or the emergency brake is commanded
         /// </summary>
         public bool BrakeCommanded;

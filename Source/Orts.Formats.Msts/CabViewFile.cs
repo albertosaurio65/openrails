@@ -240,6 +240,8 @@ namespace Orts.Formats.Msts
         // TCS Controls
         ORTS_TCS,
         ORTS_ETCS,
+        ORTS_ETCS_F,
+        ORTS_ETCS_H,
 
         // Cruise Control
         ORTS_SELECTED_SPEED,
@@ -403,11 +405,18 @@ namespace Orts.Formats.Msts
                     Type = CABViewControlTypes.ORTS_POWER_SUPPLY;
                 }
             }
+            else if (name != null && (name.ToUpperInvariant().StartsWith("ORTS_ETCS_F") || name.ToUpperInvariant().StartsWith("ORTS_ETCS_H")))
+            {
+                if (int.TryParse(name.Substring(11), out Id))
+                {
+                    Type = name.ToUpperInvariant()[10] == 'F' ? CABViewControlTypes.ORTS_ETCS_F : CABViewControlTypes.ORTS_ETCS_H;
+                }
+            }
             else Enum.TryParse(name, true, out Type);
         }
         public override string ToString()
         {
-            if (Type == CABViewControlTypes.ORTS_TCS || Type == CABViewControlTypes.ORTS_POWER_SUPPLY) return Type.ToString() + Id;
+            if (Type == CABViewControlTypes.ORTS_TCS || Type == CABViewControlTypes.ORTS_POWER_SUPPLY || Type == CABViewControlTypes.ORTS_ETCS_F || Type == CABViewControlTypes.ORTS_ETCS_H) return Type.ToString() + Id;
             return Type.ToString();
         }
     }

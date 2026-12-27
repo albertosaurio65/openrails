@@ -3481,3 +3481,28 @@ msgstr "Przybliż"
 #: ../../RunActivity/Viewer3D/RollingStock/SubSystems/ETCS/TextMessages.cs:74
 msgid "Scroll Down"
 msgstr "Oddal"
+
+msgid "Main"
+msgstr "Menu\ngłówne"
+
+msgid "Over-\nride"
+msgstr "Pomiń"
+
+msgid "Data\nview"
+msgstr "Widok\ndanych"
+
+msgid "Spec"
+msgstr "Spec."
+
+msgid "Override"
+msgstr "Pomiń"
+
+msgid "Special"
+msgstr "Specjalne"
+
+msgid "Settings"
+msgstr "Ustawienia"
+
+#, csharp-format
+msgid "{0} entry complete?"
+msgstr "{0} - wprowadzone poprawnie?"

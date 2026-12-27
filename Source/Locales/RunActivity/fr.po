@@ -3909,6 +3909,31 @@ msgstr "Complet"
 msgid "Connected"
 msgstr "Connecté"
 
+msgid "Main"
+msgstr "Menu"
+
+msgid "Over-\nride"
+msgstr "Franchir"
+
+msgid "Data\nview"
+msgstr "Données"
+
+msgid "Spec"
+msgstr "Spécial"
+
+msgid "Override"
+msgstr "Outrepasser"
+
+msgid "Special"
+msgstr "Spécial"
+
+msgid "Settings"
+msgstr "Paramètres"
+
+#, csharp-format
+msgid "{0} entry complete?"
+msgstr "{0} entrée complète ?"
+
 #~ msgid "Confirmations visible"
 #~ msgstr "Confirmations affichées"
 

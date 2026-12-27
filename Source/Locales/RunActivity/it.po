@@ -3914,6 +3914,31 @@ msgstr "Pieno"
 msgid "Connected"
 msgstr "Connesso"
 
+msgid "Main"
+msgstr "Princ"
+
+msgid "Over-\nride"
+msgstr "Soppr"
+
+msgid "Data\nview"
+msgstr "Vedi\ndati"
+
+msgid "Spec"
+msgstr "Spec"
+
+msgid "Override"
+msgstr "Sopprimi"
+
+msgid "Special"
+msgstr "Speciale"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+#, csharp-format
+msgid "{0} entry complete?"
+msgstr "{0}: dati completi?"
+
 #~ msgid "MSG to Server"
 #~ msgstr "MSG al Server"
 

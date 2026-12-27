@@ -1,1 +1,3 @@
 ETCS DMI symbols are as specified in ERA_ERTMS_015560, version 3.6.0
+Symbols DR, LE, LS, LX, MO, ST and TC were taken from https://github.com/cesarBLG/ETCS (Mozilla Public License, version 2.0)
+Sound click.wav was taken from https://github.com/cesarBLG/ETCS (Mozilla Public License, version 2.0)

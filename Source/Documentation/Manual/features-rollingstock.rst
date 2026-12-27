@@ -2510,6 +2510,36 @@ to be displayed in the ETCS DMI. For example, the following block orders the DMI
     ETCSStatus.InterventionSpeedMpS = 52.5f;
     ETCSStatus.TargetSpeedMpS = 25;
 
+The remaining areas of the DMI are also controlled by ETCSStatus: current mode and level, mode and level
+transitions to be acknowledged (``ModeToAcknowledge``, ``AnnouncedLevel``), brake intervention, override,
+radio connection, active track conditions, geographical position, etc.
+
+If ``NavigationButtonsShown`` is true, the DMI displays the buttons to open the main, override, data view,
+special and settings windows. The script decides which window is shown assigning ``ActiveSubwindow``, which
+can be a menu (``DMIMenuWindowDefinition``), a data entry window (``DMIDataEntryDefinition``), a data
+validation window (``DMIDataValidationDefinition``) or a data view window (``DMIDataViewDefinition``).
+Every action performed by the driver is sent to the script through ``DriverActionHandler``. For example::
+
+    ETCSStatus.NavigationButtonsShown = true;
+    ETCSStatus.DriverActionHandler = (action) =>
+    {
+        if (action.Type == DMIDriverActionType.Navigation && action.Name == "override")
+        {
+            ETCSStatus.ActiveSubwindow = new DMIMenuWindowDefinition("Override", new List<DMIButtonDefinition>()
+            {
+                new DMITextButtonDefinition("EOA", "EOA", true) { Command = "Override" }
+            });
+        }
+        else if (action.Type == DMIDriverActionType.Button && action.Name == "Override")
+        {
+            ETCSStatus.OverrideActive = true;
+            ETCSStatus.ActiveSubwindow = null;
+        }
+        else if (action.Type == DMIDriverActionType.CloseWindow) ETCSStatus.ActiveSubwindow = null;
+    };
+
+Windows are only available in 2D cabs, when the size variant of the DMI is ``FullSize`` or ``PlanningArea``.
+
 .. index::
    single: MultiStateDisplay
    single: Type

@@ -68,6 +68,12 @@ The following DMI size variants are available:
 ``PlanningArea`` displays only the right side planning area and navigation buttons. 
 The default value is FullSize
 
+``SpeedArea`` and ``PlanningArea`` can be used together to divide the DMI between two displays.
+In that case, menus are opened in ``PlanningArea``, and windows that cover the full screen
+(e.g. train data entry) use both displays at the same time.
+
+A click is heard each time a button of the DMI is pressed.
+
 Use the ``MaxVisibleSpeed`` to set the highest speed displayed as a number, 
 if literal numbering is undesirable above this number on the circular speed gauge. 
 The default value is the MaxSpeed rounded to the highest tens below.

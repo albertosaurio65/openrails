@@ -35,6 +35,10 @@ namespace ORTS.Scripting.Api.ETCS
         /// </summary>
         public Level CurrentLevel;
         /// <summary>
+        /// False if the current level is unknown or invalid, so it shall not be displayed
+        /// </summary>
+        public bool LevelShown = true;
+        /// <summary>
         /// Current ETCS supervision mode
         /// </summary>
         public Mode CurrentMode = Mode.FS;
@@ -42,6 +46,11 @@ namespace ORTS.Scripting.Api.ETCS
         /// If mode is NTC, specific name of the NTC. Not used yet
         /// </summary>
         public string NTCMode;
+
+        /// <summary>
+        /// In SN mode, true if the National System provides speed and distance information, to be displayed in the same way as in FS mode
+        /// </summary>
+        public bool NationalSpeedInformationShown;
 
         // Speed and distance monitoring
         /// <summary>
@@ -125,20 +134,185 @@ namespace ORTS.Scripting.Api.ETCS
         /// <summary>
         /// Legacy variable. Please use TextMessageAreaShown instead
         /// </summary>
-        public bool ShowTextMessageArea { get { return TextMessageAreaShown; } set { TextMessageAreaShown = true; } }
+        public bool ShowTextMessageArea { get { return TextMessageAreaShown; } set { TextMessageAreaShown = value; } }
         /// <summary>
         /// List of text messages to be displayed in text area. Do not rely on the order, as the DMI will reorder the list.
         /// </summary>
         public readonly List<TextMessage> TextMessages = new List<TextMessage>();
-        /* TODO: Interface between DMI and TCS for displaying menus to be defined in the future
+
+        // Supplementary driving information
         /// <summary>
-        /// List of menu items to be shown
+        /// NID_NTC of the National System in use when level is NTC. Selects the symbol with the abbreviation of the system
         /// </summary>
-        public readonly List<DMIButtonDefinition> MenuBarButtons = new List<DMIButtonDefinition>();
+        public int CurrentNTC;
         /// <summary>
-        /// If not null, the window that shall be displayed to the driver
+        /// Mode that shall be acknowledged by the driver, if any
         /// </summary>
-        public DMISubwindowDefinition ActiveSubwindow;*/
+        public Mode? ModeToAcknowledge;
+        /// <summary>
+        /// Level transition being announced, if any
+        /// </summary>
+        public Level? AnnouncedLevel;
+        /// <summary>
+        /// NID_NTC of the National System being announced when the announced level is NTC
+        /// </summary>
+        public int AnnouncedNTC;
+        /// <summary>
+        /// True if the announced level transition shall be acknowledged by the driver
+        /// </summary>
+        public bool LevelAcknowledgeable;
+        /// <summary>
+        /// True if the driver has to acknowledge the brake intervention
+        /// </summary>
+        public bool BrakeAcknowledgeable;
+        /// <summary>
+        /// False to prevent the DMI from requesting any acknowledgement
+        /// </summary>
+        public bool AcknowledgementAllowed = true;
+        /// <summary>
+        /// Set by the DMI while it is requesting an acknowledgement to the driver. May be used to control the light of a physical button
+        /// </summary>
+        public bool AcknowledgementRequested;
+        /// <summary>
+        /// State of the physical acknowledgement button, if any
+        /// </summary>
+        public bool AcknowledgementButtonPressed;
+        /// <summary>
+        /// True if the service brake or the emergency brake is commanded
+        /// </summary>
+        public bool BrakeCommanded;
+        /// <summary>
+        /// True if the override function is active
+        /// </summary>
+        public bool OverrideActive;
+        /// <summary>
+        /// True if reversing is permitted
+        /// </summary>
+        public bool ReversingPermitted;
+        /// <summary>
+        /// True if the adhesion factor is "slippery rail"
+        /// </summary>
+        public bool SlipperyRail;
+        /// <summary>
+        /// State of the safe radio connection
+        /// </summary>
+        public RadioConnectionStatus RadioStatus;
+        /// <summary>
+        /// Geographical position of the train in metres, if known
+        /// </summary>
+        public double? GeographicalPositionM;
+        /// <summary>
+        /// Lowest supervised speed within the movement authority, to be shown in LS mode
+        /// </summary>
+        public float? LowestSupervisedSpeedMpS;
+        /// <summary>
+        /// Set speed of the cruise control. Shown as a white circle in the speed dial
+        /// </summary>
+        public float? SetSpeedMpS;
+        /// <summary>
+        /// True if the driver shall be asked if the track ahead is free
+        /// </summary>
+        public bool TrackAheadFreeRequested;
+        /// <summary>
+        /// Number of the TCxx symbols of the track conditions to be shown below the speed dial. 100 is the symbol LX01.
+        /// Replace the list instead of modifying it, as it is read from other threads.
+        /// </summary>
+        public IList<int> ActiveTrackConditions = new List<int>();
+
+        /// <summary>
+        /// Set by the DMI if the driver requested to show speed and distance information in this mode (OS, SR or SH).
+        /// Shared by all the displays of the cab, as the information may be divided between two of them.
+        /// </summary>
+        public Mode? SpeedInformationMode;
+
+        // Menus and data entry
+        /// <summary>
+        /// True if the TCS provides the windows opened from the navigation bar (main, override, data view, special and settings)
+        /// </summary>
+        public bool NavigationButtonsShown;
+        /// <summary>
+        /// Window that shall be displayed to the driver. If null, the default window is shown.
+        /// A new window is opened every time a different object is assigned.
+        /// </summary>
+        public DMISubwindowDefinition ActiveSubwindow;
+        /// <summary>
+        /// Called by the DMI every time the driver performs an action that the TCS has to handle
+        /// </summary>
+        public Action<DMIDriverAction> DriverActionHandler;
+    }
+
+    /// <summary>
+    /// Status of the safe radio connection
+    /// </summary>
+    public enum RadioConnectionStatus
+    {
+        /// <summary>
+        /// Nothing is shown
+        /// </summary>
+        NoSession,
+        /// <summary>
+        /// Connection lost or set-up failed
+        /// </summary>
+        Lost,
+        /// <summary>
+        /// Connection up
+        /// </summary>
+        Up
+    }
+
+    /// <summary>
+    /// Kind of action performed by the driver in the DMI
+    /// </summary>
+    public enum DMIDriverActionType
+    {
+        /// <summary>
+        /// A button of the navigation bar was pressed. Name is one of main, override, data_view, spec or settings
+        /// </summary>
+        Navigation,
+        /// <summary>
+        /// A button defined by the TCS was pressed. Name is the command of the button and Value its argument
+        /// </summary>
+        Button,
+        CloseWindow,
+        AcknowledgeMode,
+        AcknowledgeLevel,
+        AcknowledgeBrake,
+        TrackAheadFree,
+        /// <summary>
+        /// The driver accepted the value of a field. The TCS shall answer assigning CheckResult in the window definition
+        /// </summary>
+        ValidateField,
+        /// <summary>
+        /// The driver confirmed all the data in the window
+        /// </summary>
+        DataEntryComplete
+    }
+
+    /// <summary>
+    /// Action performed by the driver in the DMI
+    /// </summary>
+    public class DMIDriverAction
+    {
+        public readonly DMIDriverActionType Type;
+        public string Name = "";
+        public string Value = "";
+        public string WindowTitle = "";
+        /// <summary>
+        /// True if the driver decided to overrule the operational checks
+        /// </summary>
+        public bool SkipOperationalCheck;
+        /// <summary>
+        /// Values of all the fields in the window
+        /// </summary>
+        public Dictionary<string, string> Values;
+        /// <summary>
+        /// In data validation windows, true if the driver selected Yes
+        /// </summary>
+        public bool? Validated;
+        public DMIDriverAction(DMIDriverActionType type)
+        {
+            Type = type;
+        }
     }
 
     /// <summary>
@@ -340,6 +514,18 @@ namespace ORTS.Scripting.Api.ETCS
     {
         public readonly string ConfirmerCaption;
         public bool Enabled;
+        /// <summary>
+        /// Identifies the button in the action sent to the TCS
+        /// </summary>
+        public string Command = "";
+        /// <summary>
+        /// Argument sent to the TCS together with the command
+        /// </summary>
+        public string Argument = "";
+        /// <summary>
+        /// The button has to be pressed for 2 seconds
+        /// </summary>
+        public bool DelayType;
         public DMIButtonDefinition(string confirmerCaption, bool enabled)
         {
             ConfirmerCaption = confirmerCaption;
@@ -372,6 +558,10 @@ namespace ORTS.Scripting.Api.ETCS
     public abstract class DMISubwindowDefinition
     {
         public readonly string WindowTitle;
+        /// <summary>
+        /// True if the driver is allowed to close the window
+        /// </summary>
+        public bool CloseEnabled = true;
         public DMISubwindowDefinition(string title)
         {
             WindowTitle = title;
@@ -384,6 +574,10 @@ namespace ORTS.Scripting.Api.ETCS
         /// while the window is shown.
         /// </summary>
         public readonly List<DMIButtonDefinition> Buttons;
+        /// <summary>
+        /// True to show an hourglass in the title of the window
+        /// </summary>
+        public bool HourGlass;
         public DMIMenuWindowDefinition(string windowTitle, List<DMIButtonDefinition> buttons) : base(windowTitle)
         {
             Buttons = buttons;
@@ -397,6 +591,10 @@ namespace ORTS.Scripting.Api.ETCS
         public DMIVariableCheck TechnicalResolutionCheck;
         public DMIVariableCheck TechnicalRangeCheck;
         public DMIVariableCheck OperationalRangeCheck;
+        /// <summary>
+        /// Do not repeat the value of this field in the left part of the window
+        /// </summary>
+        public bool HideEcho;
     }
     public class DMIKeyboard
     {
@@ -427,8 +625,34 @@ namespace ORTS.Scripting.Api.ETCS
     {
         public Func<Dictionary<string, string>, List<string>> GetConflictingVariables;
     }
+    /// <summary>
+    /// Result of the checks performed by the TCS to the value of a field
+    /// </summary>
+    public class DMIFieldCheckResult
+    {
+        public string Name;
+        public bool TechnicalRangeValid;
+        public bool TechnicalResolutionValid;
+        public bool OperationalRangeValid;
+    }
     public class DMIDataEntryDefinition : DMISubwindowDefinition
     {
+        /// <summary>
+        /// True if the values of the fields are checked by the TCS, using ValidateField and CheckResult
+        /// </summary>
+        public bool CheckedByTCS;
+        /// <summary>
+        /// Additional buttons, to be shown at the bottom right corner of the window. The last one is at the right
+        /// </summary>
+        public readonly List<DMIButtonDefinition> ExtraButtons = new List<DMIButtonDefinition>();
+        /// <summary>
+        /// Width of the additional buttons in cells
+        /// </summary>
+        public int ExtraButtonWidth = 82;
+        /// <summary>
+        /// Result of the last check requested by the DMI. A new object has to be assigned every time
+        /// </summary>
+        public DMIFieldCheckResult CheckResult;
         public readonly List<DMIDataEntryValue> Fields;
         public readonly List<DMIVariableCrossCheck> TechnicalCrossChecks;
         public readonly List<DMIVariableCrossCheck> OperationalCrossChecks;
@@ -441,6 +665,28 @@ namespace ORTS.Scripting.Api.ETCS
             OperationalCrossChecks = operationalCrossChecks;
             if (TechnicalCrossChecks == null) TechnicalCrossChecks = new List<DMIVariableCrossCheck>();
             if (OperationalCrossChecks == null) OperationalCrossChecks = new List<DMIVariableCrossCheck>();
+        }
+    }
+    /// <summary>
+    /// Window where the driver has to validate the data entered before
+    /// </summary>
+    public class DMIDataValidationDefinition : DMISubwindowDefinition
+    {
+        public readonly List<KeyValuePair<string, string>> Values;
+        public DMIDataValidationDefinition(string windowTitle, List<KeyValuePair<string, string>> values) : base(windowTitle)
+        {
+            Values = values;
+        }
+    }
+    /// <summary>
+    /// Window that shows a list of data to the driver
+    /// </summary>
+    public class DMIDataViewDefinition : DMISubwindowDefinition
+    {
+        public readonly List<KeyValuePair<string, string>> Values;
+        public DMIDataViewDefinition(string windowTitle, List<KeyValuePair<string, string>> values) : base(windowTitle)
+        {
+            Values = values;
         }
     }
 }

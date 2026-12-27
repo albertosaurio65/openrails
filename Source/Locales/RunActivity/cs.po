@@ -3094,6 +3094,31 @@ msgctxt "BrakeStatus"
 msgid "Flow"
 msgstr "Spotř."
 
+msgid "Main"
+msgstr "Hlavní"
+
+msgid "Over-\nride"
+msgstr "Potla-\nčení"
+
+msgid "Data\nview"
+msgstr "Prohl.\ndat"
+
+msgid "Spec"
+msgstr "Spec"
+
+msgid "Override"
+msgstr "Přepsat"
+
+msgid "Special"
+msgstr "Speciální"
+
+msgid "Settings"
+msgstr "Nastavení"
+
+#, csharp-format
+msgid "{0} entry complete?"
+msgstr "{0} zadání dokončeno?"
+
 #~ msgid ""
 #~ "You are traveling too fast for this curve. Slow down, your freight may be "
 #~ "damaged and your train may derail."

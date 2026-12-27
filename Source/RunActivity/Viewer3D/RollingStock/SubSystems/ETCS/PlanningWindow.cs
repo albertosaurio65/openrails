@@ -29,7 +29,7 @@ using static Orts.Viewer3D.RollingStock.Subsystems.ETCS.DriverMachineInterface;
 
 namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
 {
-    // Compliant with ERA_ERTMS_015560 version 3.6.0 (ETCS DRIVER MACHINE INTERFACE)
+    // Compliant with ERA_ERTMS_015560 version 4.0.0 (ETCS DRIVER MACHINE INTERFACE)
     public class PlanningWindow : DMIWindow
     {
         /// <summary>
@@ -262,6 +262,16 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         }
 
 
+        /// <summary>
+        /// Values may have different rounding, so they cannot be directly compared
+        /// </summary>
+        bool IsIndicationMarkerTarget(PlanningTarget target)
+        {
+            return IndicationMarkerTarget.HasValue
+                && Math.Abs(IndicationMarkerTarget.Value.TargetSpeedMpS - target.TargetSpeedMpS) < 0.1f
+                && Math.Abs(IndicationMarkerTarget.Value.DistanceToTrainM - target.DistanceToTrainM) < 1;
+        }
+
         bool CheckTargetOverlap(PlanningTarget cur, PlanningTarget chk)
         {
             int a = GetPlanningHeight(cur.DistanceToTrainM);
@@ -269,8 +279,8 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             if (Math.Abs(a - b) > 18) return false;
             if (IndicationMarkerTarget.HasValue)
             {
-                if (IndicationMarkerTarget.Value.Equals(chk)) return true;
-                if (IndicationMarkerTarget.Value.Equals(cur)) return false;
+                if (IsIndicationMarkerTarget(chk)) return true;
+                if (IsIndicationMarkerTarget(cur)) return false;
             }
             return cur.TargetSpeedMpS > chk.TargetSpeedMpS;
         }
@@ -296,10 +306,10 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 PlanningTarget prev = speedTargets[ld];
                 if (cur.DistanceToTrainM < 0) continue;
                 ld = i;
-                bool im = cur.Equals(IndicationMarkerTarget);
+                bool im = IsIndicationMarkerTarget(cur);
                 if (cur.DistanceToTrainM > MaxViewingDistanceM) break;
                 int a = GetPlanningHeight(cur.DistanceToTrainM) - 15;
-                string text = ((int)MpS.ToKpH(cur.TargetSpeedMpS)).ToString();
+                string text = ((int)Math.Round(DMI.SpeedFromMpS(cur.TargetSpeedMpS))).ToString();
                 if (im || prev.TargetSpeedMpS > cur.TargetSpeedMpS || cur.TargetSpeedMpS == 0)
                 {
                     speedTargetText.Add(new TextPrimitive(new Point(25, a - 2), im ? ColorYellow : ColorGrey, text, FontTargetSpeed));
@@ -364,7 +374,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                         tex = TrackConditionTextureData[condition.YellowColour ? 20 : 18];
                         break;
                     case TrackConditionType.SoundHorn:
-                        tex = TrackConditionTextureData[35];
+                        tex = TrackConditionTextureData[24];
                         break;
                     case TrackConditionType.TractionSystemChange:
                         switch(condition.TractionSystem)
@@ -413,9 +423,11 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
 
         public override void PrepareFrame(ETCSStatus status)
         {
-            if (Visible != status.PlanningAreaShown)
+            // In OS mode, planning information is only shown when requested by the driver
+            bool shown = status.PlanningAreaShown && !status.TrackAheadFreeRequested && (status.CurrentMode != Mode.OS || DMI.SpeedInformationToggled);
+            if (Visible != shown)
             {
-                Visible = status.PlanningAreaShown;
+                Visible = shown;
                 if (Visible)
                 {
                     ButtonScaleUp.Enabled = MaxViewingDistanceM > MinZoomDistanceM;

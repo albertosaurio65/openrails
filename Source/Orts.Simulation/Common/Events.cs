@@ -81,6 +81,7 @@ namespace Orts.Common
         Derail3, // NOTE: Currently not used in Open Rails.
         DoorClose,
         DoorOpen,
+        DriverMachineInterfaceClick,
         DynamicBrakeChange,
         DynamicBrakeIncrease, // NOTE: Currently not used in Open Rails.
         DynamicBrakeOff,

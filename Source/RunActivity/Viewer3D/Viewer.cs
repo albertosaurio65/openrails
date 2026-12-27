@@ -74,7 +74,7 @@ namespace Orts.Viewer3D
         public Orts.Viewer3D.Processes.Game Game { get; private set; }
         public Simulator Simulator { get; private set; }
         public World World { get; private set; }
-        private SoundSource ViewerSounds { get; set; }
+        public SoundSource ViewerSounds { get; private set; }
         /// <summary>
         /// Monotonically increasing time value (in seconds) for the game/viewer. Starts at 0 and only ever increases, at real-time.
         /// </summary>
@@ -562,6 +562,10 @@ namespace Orts.Viewer3D
                 new SoundStream(soundSource, soundStream => new[]
                 {
                     new ORTSDiscreteTrigger(soundStream, Event.TakeScreenshot, ORTSSoundCommand.Precompiled(Path.Combine(ContentPath, "TakeScreenshot.wav"), soundStream)),
+                }),
+                new SoundStream(soundSource, soundStream => new[]
+                {
+                    new ORTSDiscreteTrigger(soundStream, Event.DriverMachineInterfaceClick, ORTSSoundCommand.Precompiled(Path.Combine(ContentPath, "ETCS", "click.wav"), soundStream)),
                 }),
             });
             SoundProcess.AddSoundSource(this, ViewerSounds);

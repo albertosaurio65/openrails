@@ -4045,6 +4045,55 @@ msgstr "LLeno"
 msgid "Connected"
 msgstr "Conectado"
 
+msgid "Main"
+msgstr "Menú"
+
+msgid "Over-\nride"
+msgstr "Rebas\ne"
+
+msgid "Override"
+msgstr "Rebase"
+
+msgid "Data\nview"
+msgstr "Datos"
+
+msgid "Data view"
+msgstr "Ver datos"
+
+msgid "Spec"
+msgstr "Especi\nal"
+
+msgid "Special"
+msgstr "Especial"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Previous"
+msgstr "Anterior"
+
+msgid "Accept"
+msgstr "Aceptar"
+
+msgid "Track ahead free"
+msgstr "Vía libre por delante"
+
+msgid "Geographical position"
+msgstr "Posición geográfica"
+
+#, csharp-format
+msgid "{0} entry complete?"
+msgstr "{0}: ¿ Entrada completada ?"
+
+msgid "Toggle speed information"
+msgstr "Mostrar u ocultar información de velocidad"
+
+msgid "More"
+msgstr "Más"
+
+msgid "Delete"
+msgstr "Borrar"
+
 #~ msgid "Confirmations visible"
 #~ msgstr "Confirmaciones visibles"
 

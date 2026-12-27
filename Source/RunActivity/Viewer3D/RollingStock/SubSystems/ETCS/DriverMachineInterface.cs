@@ -20,6 +20,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Orts.Formats.Msts;
@@ -42,11 +43,16 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
 
         bool Active;
         public float Scale { get; private set; }
-        public float MipMapScale { get; private set; }
+        public float MipMapScale { get; private set; } = 1;
         public readonly int Height;
         public readonly int Width;
 
         public readonly ETCSDefaultWindow ETCSDefaultWindow;
+
+        /// <summary>
+        /// Convert a speed to the unit used in the display
+        /// </summary>
+        public readonly Func<float, float> SpeedFromMpS;
 
         public readonly DriverMachineInterfaceShader Shader;
 
@@ -95,6 +101,76 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         public bool IsSoftLayout;
         public DMIWindow ActiveWindow;
         DMIButton ActiveButton;
+        DMIWindow ActiveButtonWindow;
+
+        /// <summary>
+        /// Window requested by the TCS that is currently being shown
+        /// </summary>
+        DMISubwindowDefinition CurrentSubwindowDefinition;
+        DMISubwindow CurrentSubwindow;
+
+        public readonly AcknowledgementManager Acknowledgements;
+
+        /// <summary>
+        /// In some modes, speed and distance information is only shown if requested by the driver
+        /// </summary>
+        public bool SpeedInformationToggled
+        {
+            get
+            {
+                var status = ETCSStatus;
+                return status != null && status.SpeedInformationMode == status.CurrentMode;
+            }
+            set
+            {
+                var status = ETCSStatus;
+                if (status != null) status.SpeedInformationMode = value ? (Mode?)status.CurrentMode : null;
+            }
+        }
+
+        /// <summary>
+        /// The DMI is divided in two displays, and this is the right one (PlanningArea).
+        /// Windows that cover the full screen use both displays. If the left one (SpeedArea) is not visible,
+        /// everything is adapted to the right display.
+        /// </summary>
+        public bool IsSplitScreen => CurrentDMIMode == DMIMode.PlanningArea;
+
+        /// <summary>
+        /// Information shared by the displays of the same DMI
+        /// </summary>
+        class SplitScreenState
+        {
+            public float? LeftDisplayTime;
+            public DMISubwindow RightWindow;
+        }
+        static readonly ConditionalWeakTable<ETCSStatus, SplitScreenState> SplitScreenStates = new ConditionalWeakTable<ETCSStatus, SplitScreenState>();
+        LeftHalfWindow LeftHalfWindow;
+
+        /// <summary>
+        /// True if the left display is being shown at the same time
+        /// </summary>
+        public bool LeftDisplayAvailable
+        {
+            get
+            {
+                var status = ETCSStatus;
+                if (status == null) return false;
+                var time = SplitScreenStates.GetOrCreateValue(status).LeftDisplayTime;
+                return time.HasValue && Math.Abs(CurrentTime - time.Value) < 1;
+            }
+        }
+        /// <summary>
+        /// Position of area D and the windows that cover the right half of the screen
+        /// </summary>
+        // Real width of the right area in ETCS specs is 306 px, however in order to have
+        // both displays with the same size it is assumed that both have 334 px
+        public int RightAreaX => IsSplitScreen ? (334 - 306) / 2 : 334;
+        /// <summary>
+        /// True if this display includes the areas where the driver acknowledges
+        /// </summary>
+        bool HasAcknowledgementAreas => CurrentDMIMode == DMIMode.FullSize || CurrentDMIMode == DMIMode.SpeedArea;
+
+        readonly Dictionary<string, Texture2D> Textures = new Dictionary<string, Texture2D>();
 
         public static readonly Dictionary<DMIMode, (int Width, int Height)> ScreenSizes = new Dictionary<DMIMode, (int, int)>
         {
@@ -118,7 +194,10 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
 
             Viewer = viewer;
             Locomotive = locomotive;
+            if (control.Units == CABViewControlUnits.MILES_PER_HOUR) SpeedFromMpS = MpS.ToMpH;
+            else SpeedFromMpS = MpS.ToKpH;
             Shader = new DriverMachineInterfaceShader(Viewer.GraphicsDevice);
+            Acknowledgements = new AcknowledgementManager(this);
 
             ActiveWindow = ETCSDefaultWindow = new ETCSDefaultWindow(this, control) { Visible = true };
             AddToLayout(ETCSDefaultWindow, Point.Zero);
@@ -126,23 +205,105 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
 
         public void ShowSubwindow(DMISubwindow window)
         {
-            AddToLayout(window, new Point(window.FullScreen ? 0 : 334, 15));
+            AddToLayout(window, new Point(window.FullScreen && !IsSplitScreen ? 0 : RightAreaX, 15));
         }
         public void AddToLayout(DMIWindow window, Point position)
         {
             window.Position = position;
             window.Parent = ActiveWindow;
             ActiveWindow = window;
-            Windows.Add(window);
+            // The list is being read by the render thread
+            Windows = new List<DMIWindow>(Windows) { window };
+        }
+        /// <summary>
+        /// Open or close windows as requested by the TCS
+        /// </summary>
+        void UpdateSubwindow(ETCSStatus status)
+        {
+            if (CurrentDMIMode != DMIMode.FullSize && CurrentDMIMode != DMIMode.PlanningArea) return;
+            var definition = status.ActiveSubwindow;
+            if (ReferenceEquals(definition, CurrentSubwindowDefinition)) return;
+            CurrentSubwindowDefinition = definition;
+            if (CurrentSubwindow != null)
+            {
+                ExitWindow(CurrentSubwindow);
+                CurrentSubwindow = null;
+            }
+            switch (definition)
+            {
+                case DMIMenuWindowDefinition menu:
+                    CurrentSubwindow = new MenuWindow(menu, this);
+                    break;
+                case DMIDataEntryDefinition dataEntry:
+                    if (dataEntry.Fields.Count > 0) CurrentSubwindow = new DataEntryWindow(dataEntry, this);
+                    break;
+                case DMIDataValidationDefinition validation:
+                    CurrentSubwindow = new DataValidationWindow(validation, this);
+                    break;
+                case DMIDataViewDefinition view:
+                    CurrentSubwindow = new DataViewWindow(view, this);
+                    break;
+            }
+            if (CurrentSubwindow != null) ShowSubwindow(CurrentSubwindow);
+        }
+        /// <summary>
+        /// Windows that cover the full screen are controlled by the right display. The left one shows the other half.
+        /// </summary>
+        void UpdateSplitScreen(ETCSStatus status)
+        {
+            var state = SplitScreenStates.GetOrCreateValue(status);
+            if (CurrentDMIMode == DMIMode.PlanningArea) state.RightWindow = CurrentSubwindow;
+            if (CurrentDMIMode != DMIMode.SpeedArea) return;
+
+            state.LeftDisplayTime = CurrentTime;
+            var rightWindow = status.ActiveSubwindow != null && state.RightWindow != null && state.RightWindow.UsesLeftDisplay ? state.RightWindow : null;
+            if (LeftHalfWindow?.RightWindow == rightWindow) return;
+            if (LeftHalfWindow != null) ExitWindow(LeftHalfWindow);
+            LeftHalfWindow = rightWindow != null ? new LeftHalfWindow(rightWindow, this) : null;
+            if (LeftHalfWindow != null) AddToLayout(LeftHalfWindow, new Point(0, 15));
+        }
+        /// <summary>
+        /// Inform the TCS about an action performed by the driver
+        /// </summary>
+        /// <returns>True if the TCS is able to handle it</returns>
+        public bool SendDriverAction(DMIDriverAction action)
+        {
+            var handler = Locomotive.TrainControlSystem.ETCSStatus?.DriverActionHandler;
+            if (handler == null) return false;
+            handler(action);
+            return true;
+        }
+        public void SendButtonPressed(DMIButtonDefinition button)
+        {
+            SendDriverAction(new DMIDriverAction(DMIDriverActionType.Button) { Name = button.Command, Value = button.Argument });
+        }
+        /// <summary>
+        /// The close button of a window has been pressed
+        /// </summary>
+        public void CloseWindowPressed(DMISubwindow window)
+        {
+            // The TCS decides which is the next window
+            if (!SendDriverAction(new DMIDriverAction(DMIDriverActionType.CloseWindow) { WindowTitle = window.WindowTitle })) ExitWindow(window);
         }
         public Texture2D LoadTexture(string name)
         {
+            var key = MipMapScale + "/" + name;
+            if (Textures.TryGetValue(key, out var texture)) return texture;
             string path;
             if (MipMapScale == 2)
                 path = System.IO.Path.Combine(Viewer.ContentPath, "ETCS", "mipmap-2", name);
             else
                 path = System.IO.Path.Combine(Viewer.ContentPath, "ETCS", name);
-            return SharedTextureManager.LoadInternal(Viewer.RenderProcess.GraphicsDevice, path);
+            texture = SharedTextureManager.LoadInternal(Viewer.RenderProcess.GraphicsDevice, path);
+            Textures[key] = texture;
+            return texture;
+        }
+        /// <summary>
+        /// Check if a symbol is available
+        /// </summary>
+        public bool TextureExists(string name)
+        {
+            return System.IO.File.Exists(System.IO.Path.Combine(Viewer.ContentPath, "ETCS", name));
         }
         public void PrepareFrame(float elapsedSeconds)
         {
@@ -155,6 +316,12 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             BlinkerTime -= (int)BlinkerTime;
             Blinker2Hz = BlinkerTime < 0.5;
             Blinker4Hz = BlinkerTime < 0.25 || (BlinkerTime > 0.5 && BlinkerTime < 0.75);
+
+            // The request of the driver is only valid until the mode changes
+            if (currentStatus.SpeedInformationMode.HasValue && currentStatus.SpeedInformationMode != currentStatus.CurrentMode) currentStatus.SpeedInformationMode = null;
+            if (HasAcknowledgementAreas) Acknowledgements.Update(currentStatus);
+            UpdateSubwindow(currentStatus);
+            UpdateSplitScreen(currentStatus);
 
             foreach (var area in Windows)
             {
@@ -193,17 +360,49 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             }
         }
 
+        /// <summary>
+        /// Buttons that respond to the driver, together with the window they belong to.
+        /// If the active window does not cover the whole screen, objects at the left half of the default window
+        /// (e.g. acknowledgements) are still available.
+        /// </summary>
+        IEnumerable<(DMIWindow Window, DMIButton Button)> GetSensitiveButtons()
+        {
+            foreach (var area in ActiveWindow.SubAreas)
+            {
+                if (area is DMIButton button && button.Visible) yield return (ActiveWindow, button);
+            }
+            if (ActiveWindow == ETCSDefaultWindow || ActiveWindow.FullScreen) yield break;
+            foreach (var area in ETCSDefaultWindow.SubAreas)
+            {
+                if (area is DMIButton button && button.Visible && button.Position.X + button.Width <= ActiveWindow.Position.X) yield return (ETCSDefaultWindow, button);
+            }
+        }
+        /// <summary>
+        /// Get the button at some position of the screen, if any. If there are several buttons, enabled ones are preferred.
+        /// </summary>
+        public (DMIWindow Window, DMIButton Button) GetButtonAt(int x, int y)
+        {
+            (DMIWindow, DMIButton) disabled = (null, null);
+            foreach (var (window, button) in GetSensitiveButtons())
+            {
+                if (!button.SensitiveArea(window.Position).Contains(x, y)) continue;
+                if (button.Enabled) return (window, button);
+                if (disabled.Item2 == null) disabled = (window, button);
+            }
+            return disabled;
+        }
+
         public void HandleMouseInput(bool pressed, int x, int y)
         {
             DMIButton pressedButton = null;
             if (ActiveButton != null)
             {
-                if (!ActiveButton.Enabled)
+                if (!ActiveButton.Enabled || !Windows.Contains(ActiveButtonWindow))
                 {
                     ActiveButton.Pressed = false;
                     ActiveButton = null;
                 }
-                else if (ActiveButton.SensitiveArea(ActiveWindow.Position).Contains(x, y))
+                else if (ActiveButton.SensitiveArea(ActiveButtonWindow.Position).Contains(x, y))
                 {
                     if (ActiveButton.UpType)
                     {
@@ -228,6 +427,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                             if (ActiveButton.LastPressed + 0.3 < CurrentTime)
                             {
                                 pressedButton = ActiveButton;
+                                Viewer.ViewerSounds.HandleEvent(Orts.Common.Event.DriverMachineInterfaceClick);
                                 ActiveButton.Pressed = true;
                                 ActiveButton.LastPressed = CurrentTime;
                             }
@@ -242,19 +442,15 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             }
             else if (pressed)
             {
-                foreach (var area in ActiveWindow.SubAreas)
+                var (window, button) = GetButtonAt(x, y);
+                if (button != null && button.Enabled)
                 {
-                    if (!(area is DMIButton)) continue;
-                    var b = (DMIButton)area;
-                    b.Pressed = false;
-                    if (b.SensitiveArea(ActiveWindow.Position).Contains(x, y))
-                    {
-                        ActiveButton = b;
-                        ActiveButton.Pressed = true;
-                        ActiveButton.FirstPressed = CurrentTime;
-                        if (!b.UpType && b.Enabled) pressedButton = ActiveButton;
-                        break;
-                    }
+                    ActiveButton = button;
+                    ActiveButtonWindow = window;
+                    Viewer.ViewerSounds.HandleEvent(Orts.Common.Event.DriverMachineInterfaceClick);
+                    ActiveButton.Pressed = true;
+                    ActiveButton.FirstPressed = CurrentTime;
+                    if (!button.UpType) pressedButton = ActiveButton;
                 }
             }
             if (!pressed && ActiveButton != null)
@@ -262,7 +458,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 ActiveButton.Pressed = false;
                 ActiveButton = null;
             }
-            pressedButton?.PressedAction();
+            pressedButton?.PressedAction?.Invoke();
         }
         public void ExitWindow(DMIWindow window)
         {
@@ -280,6 +476,10 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         MessageArea MessageArea;
         TargetDistance TargetDistance;
         TTIandLSSMArea TTIandLSSMArea;
+        ReleaseSpeedArea ReleaseSpeedArea;
+        DrivingInformation DrivingInformation;
+        MonitoringInformation MonitoringInformation;
+        TrackAheadFreeArea TrackAheadFreeArea;
         MenuBar MenuBar;
         public ETCSDefaultWindow(DriverMachineInterface dmi, CabViewControl control) : base(dmi, dmi.Width, dmi.Height)
         {
@@ -294,6 +494,8 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                     (int)dig.MinValue,
                     DMI);
                 AddToLayout(CircularSpeedGauge, new Point(0, 0));
+                ReleaseSpeedArea = new ReleaseSpeedArea(dmi);
+                AddToLayout(ReleaseSpeedArea, new Point(8, 256));
                 return;
             }
             if (dmi.CurrentDMIMode != DMIMode.PlanningArea)
@@ -318,30 +520,46 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 TargetDistance.Layer = -1;
                 TTIandLSSMArea.Layer = -1;
                 MessageArea.Layer = -1;
-                AddToLayout(CircularSpeedGauge, new Point(54, DMI.IsSoftLayout ? 0 : 15));
-                AddToLayout(TTIandLSSMArea, new Point(0, DMI.IsSoftLayout ? 0 : 15));
-                AddToLayout(TargetDistance, new Point(0, 54 + (DMI.IsSoftLayout ? 0 : 15)));
-                AddToLayout(MessageArea, new Point(54, DMI.IsSoftLayout ? 350 : 365));
-                AddToLayout(MessageArea.ButtonScrollUp, new Point(54 + 234, DMI.IsSoftLayout ? 350 : 365));
-                AddToLayout(MessageArea.ButtonScrollDown, new Point(54 + 234, MessageArea.Height / 2 + (DMI.IsSoftLayout ? 350 : 365)));
+                // Position of the areas is specified in chapter 6 of ERA_ERTMS_015560
+                int top = DMI.IsSoftLayout ? 0 : 15;
+                AddToLayout(CircularSpeedGauge, new Point(54, top));
+                AddToLayout(TTIandLSSMArea, new Point(0, top));
+                AddToLayout(TargetDistance, new Point(0, top + 54));
+                // The center of area B6 is at (26,274) inside area B
+                ReleaseSpeedArea = new ReleaseSpeedArea(dmi);
+                ReleaseSpeedArea.Layer = -1;
+                AddToLayout(ReleaseSpeedArea, new Point(54 + 26 - 18, top + 274 - 18));
+                AddToLayout(MessageArea, new Point(54, top + 350));
+                AddToLayout(MessageArea.ButtonScrollUp, new Point(54 + 234, top + 350));
+                AddToLayout(MessageArea.ButtonScrollDown, new Point(54 + 234, MessageArea.Height / 2 + top + 350));
+                DrivingInformation = new DrivingInformation(dmi, this, top);
             }
             if (dmi.CurrentDMIMode != DMIMode.SpeedArea)
             {
-                // Calculate start position of the planning area when a two-screen display is used
-                // Real width of the left area in ETCS specs is 306 px, however in order to have
-                // both screens with the same size I assumed both have 334 px
-                // To be checked
-                int startPos = dmi.CurrentDMIMode == DMIMode.FullSize ? 334 : (334-306)/2;
+                int startPos = dmi.RightAreaX;
                 PlanningWindow = new PlanningWindow(dmi);
-                MenuBar = new MenuBar(dmi);
+                AddToLayout(new SymbolArea(246, 300, dmi), new Point(startPos, DMI.IsSoftLayout ? 0 : 15)); // Border of area D
                 AddToLayout(PlanningWindow, new Point(startPos, DMI.IsSoftLayout ? 0 : 15));
                 AddToLayout(PlanningWindow.ButtonScaleDown, new Point(startPos, DMI.IsSoftLayout ? 0 : 15));
                 AddToLayout(PlanningWindow.ButtonScaleUp, new Point(startPos, 285 + (DMI.IsSoftLayout ? 0 : 15)));
+                MonitoringInformation = new MonitoringInformation(dmi, this, new Point(startPos, DMI.IsSoftLayout ? 300 : 315));
+                TrackAheadFreeArea = new TrackAheadFreeArea(dmi, this, new Point(startPos, 50 + (DMI.IsSoftLayout ? 0 : 15)));
+                MenuBar = new MenuBar(dmi);
                 foreach (int i in Enumerable.Range(0, MenuBar.Buttons.Count))
                 {
-                    AddToLayout(MenuBar.Buttons[i], new Point(580, 15 + 50 * i));
+                    AddToLayout(MenuBar.Buttons[i], new Point(startPos + 246, 15 + 50 * i));
                 }
             }
+            // Has to be the last one, to give priority to any other sensitive area
+            DrivingInformation?.AddToggleButton(this, DMI.IsSoftLayout ? 0 : 15);
+        }
+        public override void PrepareFrame(ETCSStatus status)
+        {
+            DrivingInformation?.Update(status);
+            MonitoringInformation?.Update(status);
+            TrackAheadFreeArea?.Update(status);
+            MenuBar?.Update(status);
+            base.PrepareFrame(status);
         }
     }
 
@@ -432,7 +650,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             }
             foreach(var tex in Textures)
             {
-                DrawSymbol(spriteBatch, tex.Texture, drawPosition, tex.Position.Y, tex.Position.Y);
+                DrawSymbol(spriteBatch, tex.Texture, drawPosition, tex.Position.X, tex.Position.Y);
             }
             if (FlashingFrame && DMI.Blinker4Hz)
             {
@@ -484,6 +702,72 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         public void DrawSymbol(SpriteBatch spriteBatch, Texture2D texture, Point origin, float x, float y)
         {
             spriteBatch.Draw(texture, new Vector2(origin.X + x * Scale, origin.Y + y * Scale), null, Color.White, 0, Vector2.Zero, Scale * DMI.MipMapScale, SpriteEffects.None, 0);
+        }
+        /// <summary>
+        /// Draw the border of an input field
+        /// </summary>
+        protected void DrawFieldBorder(SpriteBatch spriteBatch, Point drawPosition)
+        {
+            DrawIntRectangle(spriteBatch, drawPosition, 0, 0, 1, Height, ColorMediumGrey);
+            DrawIntRectangle(spriteBatch, drawPosition, Width - 1, 0, 1, Height, ColorMediumGrey);
+            DrawIntRectangle(spriteBatch, drawPosition, 0, 0, Width, 1, ColorMediumGrey);
+            DrawIntRectangle(spriteBatch, drawPosition, 0, Height - 1, Width, 1, ColorMediumGrey);
+        }
+        /// <summary>
+        /// Draw a text given in cells
+        /// </summary>
+        protected void DrawText(SpriteBatch spriteBatch, Point drawPosition, TextPrimitive text)
+        {
+            if (text == null || string.IsNullOrEmpty(text.Text)) return;
+            text.Draw(spriteBatch, new Point(drawPosition.X + (int)Math.Round(text.Position.X * Scale), drawPosition.Y + (int)Math.Round(text.Position.Y * Scale)));
+        }
+        /// <summary>
+        /// Create a text centered around some point, given in cells
+        /// </summary>
+        protected TextPrimitive CreateCenteredText(string text, float centerX, float centerY, Color color, WindowTextFont font)
+        {
+            float width = font.MeasureString(text) / Scale;
+            float height = font.Height / Scale;
+            return new TextPrimitive(new Point((int)Math.Round(centerX - width / 2), (int)Math.Round(centerY - height / 2)), color, text, font);
+        }
+        /// <summary>
+        /// Create a text whose right side is at some position, and vertically centered, given in cells
+        /// </summary>
+        protected TextPrimitive CreateRightAlignedText(string text, float right, float centerY, Color color, WindowTextFont font)
+        {
+            float width = font.MeasureString(text) / Scale;
+            float height = font.Height / Scale;
+            return new TextPrimitive(new Point((int)Math.Round(right - width), (int)Math.Round(centerY - height / 2)), color, text, font);
+        }
+        /// <summary>
+        /// Divide a text in several lines, so that none of them is wider than the available space (in cells) if possible
+        /// </summary>
+        protected List<string> GetLines(string text, float maxWidth, WindowTextFont font)
+        {
+            var lines = new List<string>();
+            foreach (var paragraph in text.Split('\n'))
+            {
+                string line = "";
+                foreach (var word in paragraph.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string longer = line == "" ? word : line + " " + word;
+                    if (line != "" && font.MeasureString(longer) / Scale > maxWidth)
+                    {
+                        lines.Add(line);
+                        line = word;
+                    }
+                    else line = longer;
+                }
+                lines.Add(line);
+            }
+            return lines;
+        }
+        /// <summary>
+        /// Remove line breaks from texts that have to be shown in a single line
+        /// </summary>
+        public static string GetSingleLine(string text)
+        {
+            return string.Join(" ", text.Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries));
         }
         public WindowTextFont GetFont(float size, bool bold=false)
         {
@@ -549,16 +833,35 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         TextPrimitive WindowTitleText;
         WindowTextFont WindowTitleFont;
         readonly int FontHeightWindowTitle = 12;
+        // Height of the empty space above the window
+        const int TopMargin = 15;
         protected readonly DMIIconButton CloseButton;
-        public DMISubwindow(string title, bool fullScreen, DriverMachineInterface dmi) : base(dmi, fullScreen ? 640 : 306, 450)
+        /// <summary>
+        /// Position of the fields and the keyboard inside the window
+        /// </summary>
+        protected readonly int InputAreaX;
+        /// <summary>
+        /// Window that should cover both halves of the screen, but only the right one is available
+        /// </summary>
+        public readonly bool IsSplit;
+        /// <summary>
+        /// The left half of this window is shown in another display
+        /// </summary>
+        public readonly bool UsesLeftDisplay;
+        public DMISubwindow(string title, bool fullScreen, DriverMachineInterface dmi) : base(dmi, fullScreen && !dmi.IsSplitScreen ? 640 : 306, 450)
         {
             WindowTitle = title;
             FullScreen = fullScreen;
-            CloseButton = new DMIIconButton("NA_11.bmp", "NA_12.bmp", Viewer.Catalog.GetString("Close"), true, () => dmi.ExitWindow(this), 82, 50, dmi);
+            UsesLeftDisplay = fullScreen && dmi.IsSplitScreen && dmi.LeftDisplayAvailable;
+            IsSplit = fullScreen && dmi.IsSplitScreen && !UsesLeftDisplay;
+            InputAreaX = fullScreen && !dmi.IsSplitScreen ? 334 : 0;
+            // The upper part of the window is used by the fields, so the title is located above it
+            if (IsSplit) FontHeightWindowTitle = 10;
+            CloseButton = new DMIIconButton("NA_11.bmp", "NA_12.bmp", Viewer.Catalog.GetString("Close"), true, () => dmi.CloseWindowPressed(this), 82, 50, dmi);
             CloseButton.Enabled = true;
             BackgroundColor = DMI.BlackWhiteTheme ? Color.Black : ColorBackground;
             SetFont();
-            AddToLayout(CloseButton, new Point(fullScreen ? 334 : 0, 400));
+            AddToLayout(CloseButton, new Point(InputAreaX, 400));
         }
         public override void ScaleChanged()
         {
@@ -574,17 +877,40 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         {
             if (!Visible) return;
             base.Draw(spriteBatch, drawPosition);
-            DrawRectangle(spriteBatch, drawPosition, 0, 0, FullScreen ? 334 : 306, 24, Color.Black);
+            if (UsesLeftDisplay) return;
+            if (IsSplit) DrawRectangle(spriteBatch, drawPosition, 0, -TopMargin, Width, TopMargin, Color.Black);
+            else DrawRectangle(spriteBatch, drawPosition, 0, 0, FullScreen ? 334 : 306, 24, Color.Black);
             int x = drawPosition.X + (int)Math.Round(WindowTitleText.Position.X * Scale);
             int y = drawPosition.Y + (int)Math.Round(WindowTitleText.Position.Y * Scale);
             WindowTitleText.Draw(spriteBatch, new Point(x, y));
         }
+        /// <summary>
+        /// Texts to be shown in the left half of the window when it is in another display
+        /// </summary>
+        public virtual List<DMIEchoText> GetEchoTexts() => new List<DMIEchoText>();
         public void SetTitle(string s)
         {
             WindowTitle = s;
-            int length = (int)(WindowTitleFont.MeasureString(s) / Scale);
-            int x = FullScreen ? (334 - length - 5) : 5;
-            WindowTitleText = new TextPrimitive(new Point(x, (24-FontHeightWindowTitle)/2), ColorGrey, WindowTitle, WindowTitleFont);
+            string text = GetSingleLine(s);
+            int length = (int)(WindowTitleFont.MeasureString(text) / Scale);
+            int x = FullScreen && !IsSplit ? (334 - length - 5) : 5;
+            int y = IsSplit ? (int)Math.Round((-TopMargin - WindowTitleFont.Height / Scale) / 2) : (24 - FontHeightWindowTitle) / 2;
+            WindowTitleText = new TextPrimitive(new Point(x, y), ColorGrey, text, WindowTitleFont);
+        }
+    }
+    /// <summary>
+    /// Text shown in the left half of data entry and data validation windows
+    /// </summary>
+    public struct DMIEchoText
+    {
+        public readonly string Label;
+        public readonly string Value;
+        public readonly Color ValueColor;
+        public DMIEchoText(string label, string value, Color valueColor)
+        {
+            Label = label;
+            Value = value;
+            ValueColor = valueColor;
         }
     }
     public class DMIButton : DMIArea
@@ -612,15 +938,14 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
     }
     public class DMITextButton : DMIButton
     {
-        string[] Caption;
+        readonly string Caption;
         WindowTextFont CaptionFont;
         int FontHeightButton = 12;
         TextPrimitive[] CaptionText;
         public DMITextButton(string caption, string displayName, bool upType, Action pressedAction, int width, int height, DriverMachineInterface dmi, int fontHeight = 12) :
             base(displayName, upType, pressedAction, width, height, dmi, true)
         {
-            Caption = caption.Split('\n');
-            CaptionText = new TextPrimitive[Caption.Length];
+            Caption = caption;
             ConfirmerCaption = caption;
             FontHeightButton = fontHeight;
             SetFont();
@@ -628,11 +953,14 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         }
         void SetText()
         {
-            foreach (int i in Enumerable.Range(0, Caption.Length))
+            var lines = GetLines(Caption, Width, CaptionFont);
+            var texts = new TextPrimitive[lines.Count];
+            foreach (int i in Enumerable.Range(0, lines.Count))
             {
-                int fontWidth = (int)(CaptionFont.MeasureString(Caption[i]) / Scale);
-                CaptionText[i] = new TextPrimitive(new Point((Width - fontWidth) / 2, (Height - FontHeightButton) / 2 + FontHeightButton * (2 * i - Caption.Length + 1)), Color.White, Caption[i], CaptionFont);
+                int fontWidth = (int)(CaptionFont.MeasureString(lines[i]) / Scale);
+                texts[i] = new TextPrimitive(new Point((Width - fontWidth) / 2, (Height - FontHeightButton) / 2 + FontHeightButton * (2 * i - lines.Count + 1)), Color.White, lines[i], CaptionFont);
             }
+            CaptionText = texts;
         }
         public override void ScaleChanged()
         {
@@ -695,25 +1023,27 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
     }
     public class DMITextLabel : DMIArea
     {
-        string[] Caption;
+        readonly string Caption;
         WindowTextFont CaptionFont;
         int FontHeightButton = 12;
         TextPrimitive[] CaptionText;
         public DMITextLabel(string caption, int width, int height, DriverMachineInterface dmi) :
             base(dmi, width, height)
         {
-            Caption = caption.Split('\n');
-            CaptionText = new TextPrimitive[Caption.Length];
+            Caption = caption;
             SetFont();
             SetText();
         }
         void SetText()
         {
-            foreach (int i in Enumerable.Range(0, Caption.Length))
+            var lines = GetLines(Caption, Width, CaptionFont);
+            var texts = new TextPrimitive[lines.Count];
+            foreach (int i in Enumerable.Range(0, lines.Count))
             {
-                int fontWidth = (int)(CaptionFont.MeasureString(Caption[i]) / Scale);
-                CaptionText[i] = new TextPrimitive(new Point((Width - fontWidth) / 2, (Height - FontHeightButton) / 2 + FontHeightButton * (2 * i - Caption.Length + 1)), ColorGrey, Caption[i], CaptionFont);
+                int fontWidth = (int)(CaptionFont.MeasureString(lines[i]) / Scale);
+                texts[i] = new TextPrimitive(new Point((Width - fontWidth) / 2, (Height - FontHeightButton) / 2 + FontHeightButton * (2 * i - lines.Count + 1)), ColorGrey, lines[i], CaptionFont);
             }
+            CaptionText = texts;
         }
         public override void ScaleChanged()
         {
@@ -830,13 +1160,8 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             int x = (int)((UserInput.MouseX - DrawPosition.X) / DMI.Scale);
             int y = (int)((UserInput.MouseY - DrawPosition.Y) / DMI.Scale);
             if (UserInput.IsMouseRightButtonPressed && new Rectangle(0, 0, DMI.Width, DMI.Height).Contains(x, y)) Zoomed = !Zoomed;
-            foreach (var area in DMI.ActiveWindow.SubAreas)
-            {
-                if (!(area is DMIButton)) continue;
-                var b = (DMIButton)area;
-                if (b.SensitiveArea(DMI.ActiveWindow.Position).Contains(x, y) && b.Enabled) return true;
-            }
-            return false;
+            var button = DMI.GetButtonAt(x, y).Button;
+            return button != null && button.Enabled;
         }
 
         public void HandleUserInput()
@@ -848,13 +1173,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         {
             int x = (int)((UserInput.MouseX - DrawPosition.X) / DMI.Scale);
             int y = (int)((UserInput.MouseY - DrawPosition.Y) / DMI.Scale);
-            foreach (var area in DMI.ActiveWindow.SubAreas)
-            {
-                if (!(area is DMIButton)) continue;
-                var b = (DMIButton)area;
-                if (b.SensitiveArea(DMI.ActiveWindow.Position).Contains(x, y)) return b.DisplayName;
-            }
-            return "";
+            return DMI.GetButtonAt(x, y).Button?.DisplayName ?? "";
         }
         public string ControlLabel => GetControlName();
 

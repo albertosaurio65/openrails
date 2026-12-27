@@ -63,17 +63,17 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
 
             ButtonScrollUp = new DMIIconButton("NA_13.bmp", "NA_15.bmp", Viewer.Catalog.GetString("Scroll Up"), true, () =>
             {
-                if (CurrentPage < NumPages - 1)
+                if (CurrentPage > 0)
                 {
-                    CurrentPage++;
+                    CurrentPage--;
                     SetMessages();
                 }
             }, 46, Height/2, dmi);
             ButtonScrollDown = new DMIIconButton("NA_14.bmp", "NA_16.bmp", Viewer.Catalog.GetString("Scroll Down"), true, () =>
             {
-                if (CurrentPage > 0)
+                if (CurrentPage < NumPages - 1)
                 {
-                    CurrentPage--;
+                    CurrentPage++;
                     SetMessages();
                 }
             }, 46, Height / 2, dmi);
@@ -87,8 +87,10 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                     int index = MessageList.IndexOf(ackmsg);
                     if (index != -1) MessageList[index] = ackmsg;
                     AcknowledgingMessage = null;
+                    DMI.Acknowledgements.Finished(DMIAcknowledgement.Message);
                 }
             };
+            dmi.Acknowledgements.Actions[DMIAcknowledgement.Message] = PressedAction;
             ScaleChanged();
         }
         public override void Draw(SpriteBatch spriteBatch, Point position)
@@ -109,7 +111,6 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 int y = position.Y + (int)(text.Position.Y * Scale);
                 text.Draw(spriteBatch, new Point(x, y));
             }
-            FlashingFrame = AcknowledgingMessage.HasValue;
         }
 
         int CompareMessages(TextMessage m1, TextMessage m2)
@@ -142,8 +143,9 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             if (size > 234 - 48)
             {
                 int split = text.LastIndexOf(' ', (int)((234 - 48)/size*text.Length));
-                if (split == -1) split = (int)((234 - 48) / size * text.Length);
-                var remaining = GetRowSeparated(text.Substring(split + 1), isBold);
+                bool wordTooLong = split <= 0;
+                if (wordTooLong) split = Math.Max((int)((234 - 48) / size * text.Length), 1);
+                var remaining = GetRowSeparated(text.Substring(wordTooLong ? split : split + 1), isBold);
                 var arr = new string[remaining.Length + 1];
                 arr[0] = text.Substring(0, split);
                 remaining.CopyTo(arr, 1);
@@ -200,7 +202,8 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                     }
                     MessageList[i] = msg;
                 }
-                NumPages = row / MaxTextLines + 1;
+                NumPages = Math.Max((row - 1) / MaxTextLines + 1, 1);
+                if (CurrentPage >= NumPages) CurrentPage = NumPages - 1;
             }
         }
         public override void PrepareFrame(ETCSStatus status)
@@ -212,10 +215,16 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 ButtonScrollDown.Visible = Visible;
             }
             MessageList = status.TextMessages;
-            if (!Visible) return;
+            // The message is shown before the driver is allowed to acknowledge it, as only one request is possible at the same time
+            Enabled = FlashingFrame = Visible && AcknowledgingMessage.HasValue && DMI.Acknowledgements.Active == DMIAcknowledgement.Message;
+            if (!Visible)
+            {
+                ButtonScrollUp.Enabled = ButtonScrollDown.Enabled = false;
+                return;
+            }
             if (AcknowledgingMessage.HasValue)
             {
-                if (MessageList.Contains(AcknowledgingMessage.Value)) return;
+                if (MessageList.Any(m => m.Equals(AcknowledgingMessage.Value) && m.Acknowledgeable)) return;
                 AcknowledgingMessage = null;
             }
             MessageList.Sort(CompareMessages);
@@ -223,7 +232,6 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
 
             ButtonScrollDown.Enabled = CurrentPage < NumPages - 1;
             ButtonScrollUp.Enabled = CurrentPage > 0;
-            Enabled = AcknowledgingMessage != null;
         }
         public override void ScaleChanged()
         {

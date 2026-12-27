@@ -34,7 +34,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         public int CurrentKeyPage { get; private set; }
         public Keyboard(DataEntryField field)
         {
-            MoreKey = new DMIIconButton("NA_23.bmp", "NA_23.bmp", "More", false, () =>
+            MoreKey = new DMIIconButton("NA_23.bmp", "NA_23.bmp", Viewer.Catalog.GetString("More"), false, () =>
             {
                 CurrentKeyPage++;
                 if (CurrentKeyPage * 11 >= Keys.Count) CurrentKeyPage = 0;
@@ -99,7 +99,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             Keys.Add(new AlphanumericButton("7", "pqrs", field));
             Keys.Add(new AlphanumericButton("8", "tuv", field));
             Keys.Add(new AlphanumericButton("9", "wxyz", field));
-            Keys.Add(new DMIIconButton("NA_21.bmp", "NA_21.bmp", "Delete", false, () => field.HandleKeyPress("DEL"), 102, 50, field.DMI));
+            Keys.Add(new DMIIconButton("NA_21.bmp", "NA_21.bmp", Viewer.Catalog.GetString("Delete"), false, () => field.HandleKeyPress("DEL"), 102, 50, field.DMI));
             Keys.Add(new DMITextButton("0", "0", false, () => field.HandleKeyPress("0"), 102, 50, field.DMI, 16));
             foreach (var key in Keys)
             {
@@ -118,7 +118,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 string digitname = i.ToString();
                 Keys.Add(new DMITextButton(digitname, digitname, false, () => field.HandleKeyPress(digitname), 102, 50, field.DMI, 16));
             }
-            Keys.Add(new DMIIconButton("NA_21.bmp", "NA_21.bmp", "Delete", false, () => field.HandleKeyPress("DEL"), 102, 50, field.DMI));
+            Keys.Add(new DMIIconButton("NA_21.bmp", "NA_21.bmp", Viewer.Catalog.GetString("Delete"), false, () => field.HandleKeyPress("DEL"), 102, 50, field.DMI));
             Keys.Add(new DMITextButton("0", "0", false, () => field.HandleKeyPress("0"), 102, 50, field.DMI, 16));
             foreach (var key in Keys)
             {
@@ -158,6 +158,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         string KeyboardValue;
         string CurrentValue;
         string PreviousValue;
+        public bool HideEcho => Field.HideEcho;
         public bool Selected { get; private set; }
         public bool Accepted { get; private set; }
         public bool TechnicalRangeInvalid;
@@ -175,9 +176,10 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         DMIDataEntryValue Field;
         int CursorIndex;
         float LastKeypress;
+        const int MaxLength = 16;
         public class FieldLabelArea : DMIArea
         {
-            TextPrimitive Label;
+            List<TextPrimitive> Label = new List<TextPrimitive>();
             readonly int FontHeightDataField = 12;
             string Name;
             public FieldLabelArea(string name, DriverMachineInterface dmi) : base(dmi, 204, 50)
@@ -195,9 +197,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 DrawIntRectangle(spriteBatch, drawPosition, 0, 0, Width, 1, ColorMediumGrey);
                 DrawIntRectangle(spriteBatch, drawPosition, 0, Height - 1, Width, 1, ColorMediumGrey);
 
-                int x = drawPosition.X + (int)Math.Round(Label.Position.X * Scale);
-                int y = drawPosition.Y + (int)Math.Round(Label.Position.Y * Scale);
-                Label.Draw(spriteBatch, new Point(x, y));
+                foreach (var text in Label) DrawText(spriteBatch, drawPosition, text);
             }
             public override void ScaleChanged()
             {
@@ -207,8 +207,14 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             void SetText()
             {
                 var font = GetFont(FontHeightDataField);
-                var size = (int)(font.MeasureString(Name) / Scale);
-                Label = new TextPrimitive(new Point(Width-10-size, (Height-FontHeightDataField)/2), ColorGrey, Name, font);
+                var lines = GetLines(Name, Width - 20, font);
+                var texts = new List<TextPrimitive>();
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    var size = (int)(font.MeasureString(lines[i]) / Scale);
+                    texts.Add(new TextPrimitive(new Point(Width-10-size, (Height-FontHeightDataField)/2 + FontHeightDataField*(2*i - lines.Count + 1)), ColorGrey, lines[i], font));
+                }
+                Label = texts;
             }
         }
         public class FieldDataArea : DMIButton
@@ -277,22 +283,26 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         }
         public DataEntryField(DMIDataEntryValue field, int index, DataEntryWindow window, bool singleField)
         {
-            Name = field.Name;
+            Name = field.Name ?? "";
             Field = field;
-            AcceptedValue = PreviousValue = field.Value??"";
+            AcceptedValue = PreviousValue = CurrentValue = field.Value ?? "";
+            KeyboardValue = "";
             Index = index;
             DataEntryWindow = window;
             DMI = DataEntryWindow.DMI;
 
             DataArea = new FieldDataArea(Name, !singleField, DMI);
+            // The label is also sensitive
+            if (!singleField) DataArea.ExtendedSensitiveArea = new Rectangle(204, 0, 0, 0);
             if (!singleField)
             {
                 LabelArea = new FieldLabelArea(Name, DMI);
-                LabelEchoText = new DMIArea.TextPrimitive(new Point((int)(DataEntryWindow.LabelFont.MeasureString(Name) / DMI.Scale), 0), Color.White, Name, DataEntryWindow.LabelFont);
+                SetLabelEchoText();
             }
 
             if (field.Keyboard.Type == DMIKeyboard.KeyboardType.Dedicate) Keyboard = new DedicateKeyboard(field.Keyboard.KeyLabels, this);
             else if (field.Keyboard.Type == DMIKeyboard.KeyboardType.Numeric) Keyboard = new NumericKeyboard(this);
+            else if (field.Keyboard.Type == DMIKeyboard.KeyboardType.EnhancedNumeric) Keyboard = new NumericKeyboard(this, true);
             else if (field.Keyboard.Type == DMIKeyboard.KeyboardType.Alphanumeric) Keyboard = new AlphanumericKeyboard(this);
 
             DataArea.PressedAction = () => DataEntryWindow.FieldSelected(Index);
@@ -320,19 +330,20 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 else AcceptedValue = "";
                 PreviousValue = AcceptedValue;
                 if (!Selected) CurrentValue = PreviousValue;
-                if (Accepted)
-                {
-                    //TechnicalRangeInvalid = !DataEntryWindow.Definition.TechnicalRangeCheck[Name].IsValid(AcceptedValue);
-                    //TechnicalResolutionInvalid = !DataEntryWindow.Definition.TechnicalResolutionCheck[Name].IsValid(AcceptedValue);
-                    //if (!TechnicalRangeInvalid && !TechnicalResolutionInvalid) OperationalRangeInvalid = !DataEntryWindow.Definition.OperationalRangeCheck[Name].IsValid(AcceptedValue);
-                }
-                else
-                {
-                    TechnicalResolutionInvalid = TechnicalRangeInvalid = OperationalRangeInvalid = false;
-                    if (DataEntryWindow.Fields.Count > 1) DataEntryWindow.YesButton.Enabled = false;
-                }
-                DataEntryWindow.UnlockNavigationButtons();
             }
+            UpdateText();
+        }
+        public bool HasValue => !string.IsNullOrEmpty(CurrentValue);
+        public string EnteredValue => CurrentValue;
+        /// <summary>
+        /// Show the result of the checks performed by the TCS
+        /// </summary>
+        public void SetCheckResult(bool technicalRangeValid, bool technicalResolutionValid, bool operationalRangeValid)
+        {
+            TechnicalRangeInvalid = !technicalRangeValid;
+            TechnicalResolutionInvalid = !technicalResolutionValid;
+            OperationalRangeInvalid = !operationalRangeValid;
+            KeyboardValue = "";
             UpdateText();
         }
         public void UpdateCursor()
@@ -351,7 +362,6 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         {
             DataArea.BackgroundColor = Selected ? ColorMediumGrey : ColorDarkGrey;
             DataArea.SetText(CurrentValue, Selected ? Color.Black : (Accepted ? Color.White : ColorGrey));
-            DataArea.UpdateCursor(CursorIndex);
             if (LabelEchoText != null)
             {
                 string text;
@@ -382,23 +392,32 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                     color = Accepted ? Color.White : ColorGrey;
                 }
                 DataEchoText = new DMIArea.TextPrimitive(new Point(0, 0), color, text, DataEntryWindow.LabelFont);
+                // Echo texts are not visible in split screens while a value is being entered, so show the error in the field
+                if (DataEntryWindow.IsSplit && (color == ColorRed || color == ColorYellow)) DataArea.SetText(text, color);
             }
+            DataArea.UpdateCursor(CursorIndex);
         }
         public void ScaleChanged()
         {
             foreach (DMIButton key in Keyboard.Keys)
-                key.ScaleChanged();
+                key?.ScaleChanged();
             Keyboard.MoreKey.ScaleChanged();
             DataArea.ScaleChanged();
             if (LabelArea != null)
             {
                 LabelArea.ScaleChanged();
                 DataEchoText.Font = DataEntryWindow.LabelFont;
-                LabelEchoText = new DMIArea.TextPrimitive(new Point((int)(DataEntryWindow.LabelFont.MeasureString(Name) / DMI.Scale), 0), Color.White, Name, DataEntryWindow.LabelFont);
+                SetLabelEchoText();
             }
+        }
+        void SetLabelEchoText()
+        {
+            string text = DMIArea.GetSingleLine(Name);
+            LabelEchoText = new DMIArea.TextPrimitive(new Point((int)(DataEntryWindow.LabelFont.MeasureString(text) / DMI.Scale), 0), Color.White, text, DataEntryWindow.LabelFont);
         }
         public void HandleKeyPress(string keyname)
         {
+            if (keyname != "DEL" && !(Keyboard is DedicateKeyboard) && KeyboardValue.Length >= MaxLength) return;
             LastKeypress = DMI.CurrentTime;
             if (Keyboard is DedicateKeyboard)
             {
@@ -435,20 +454,28 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             }
             CurrentValue = KeyboardValue;
             PreviousValue = "";
+            TechnicalRangeInvalid = TechnicalResolutionInvalid = OperationalRangeInvalid = TechnicalCrossCheckInvalid = OperationalCrossCheckInvalid = false;
             SetAccepted(false);
+            DataEntryWindow.ValueModified();
         }
     }
     public class DataEntryWindow : DMISubwindow
     {
         string Title;
         int NumPages => (Fields.Count - 1) / 4 + 1;
-        int CurrentPage => ActiveField/4;
+        // In split screens there is an additional page, where the driver confirms that data entry is complete
+        int TotalPages => NumPages + (IsSplit ? 1 : 0);
+        bool ConfirmationPage;
+        int CurrentPage => ConfirmationPage ? NumPages : ActiveField / 4;
         public int ActiveField;
         public readonly IList<DataEntryField> Fields = new List<DataEntryField>();
         DMIButton[] KeyboardButtons = new DMIButton[12];
         DMIButton NextButton;
         DMIButton PrevButton;
         public readonly DMIYesButton YesButton;
+        readonly List<DMIButton> ExtraButtons = new List<DMIButton>();
+        bool WaitingCheckResult;
+        DMIFieldCheckResult LastCheckResult;
         DMITextLabel DataEntryCompleteLabel;
         public readonly DMIDataEntryDefinition Definition;
         public WindowTextFont LabelFont { get; private set; }
@@ -457,13 +484,13 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         {
             TextPrimitive Yes;
             readonly int FontHeightYes = 12;
-            public DMIYesButton(DriverMachineInterface dmi) : base(Viewer.Catalog.GetString("Yes"), true, null, 330, 40, dmi, false)
+            public DMIYesButton(int width, DriverMachineInterface dmi) : base(Viewer.Catalog.GetString("Yes"), true, null, width, 50, dmi, false)
             {
                 SetText();
             }
             public override void Draw(SpriteBatch spriteBatch, Point drawPosition)
             {
-                DrawRectangle(spriteBatch, drawPosition, 0, 0, Width, Height, Enabled ? ColorGrey : ColorDarkGrey);
+                DrawRectangle(spriteBatch, drawPosition, 0, 0, Width, Height, Enabled ? ColorMediumGrey : ColorDarkGrey);
 
                 DrawIntRectangle(spriteBatch, drawPosition, 0, 0, 1, Height, ColorMediumGrey);
                 DrawIntRectangle(spriteBatch, drawPosition, Width - 1, 0, 1, Height, ColorMediumGrey);
@@ -489,6 +516,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         public DataEntryWindow(DMIDataEntryDefinition definition, DriverMachineInterface dmi) : base(definition.WindowTitle, definition.FullScreen || definition.Fields.Count > 1, dmi)
         {
             Definition = definition;
+            LastCheckResult = definition.CheckResult;
             Title = definition.WindowTitle;
             int i = 0;
             LabelFont = GetFont(FontHeightLabel);
@@ -499,28 +527,10 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             }
             if (FullScreen)
             {
-                NextButton = new DMIIconButton("NA_17.bmp", "NA_18.2.bmp", Viewer.Catalog.GetString("Next"), true, () =>
-                {
-                    if ((ActiveField / 4) < (Fields.Count / 4))
-                    {
-                        NextButton.Enabled = false;
-                        PrevButton.Enabled = true;
-                        ActiveField = 4 * (ActiveField / 4 + 1);
-                        PrepareLayout();
-                    }
-                }, 82, 50, dmi);
-                PrevButton = new DMIIconButton("NA_18.bmp", "NA_19.bmp", Viewer.Catalog.GetString("Next"), true, () =>
-                {
-                    if (ActiveField > 3)
-                    {
-                        NextButton.Enabled = true;
-                        PrevButton.Enabled = false;
-                        ActiveField = 4 * (ActiveField / 4 - 1);
-                        PrepareLayout();
-                    }
-                }, 82, 50, dmi);
-                DataEntryCompleteLabel = new DMITextLabel(Title + " data entry complete?", 334, 50, dmi);
-                YesButton = new DMIYesButton(dmi);
+                NextButton = new DMIIconButton("NA_17.bmp", "NA_18.2.bmp", Viewer.Catalog.GetString("Next"), true, () => SetPage(CurrentPage + 1), 82, 50, dmi);
+                PrevButton = new DMIIconButton("NA_18.bmp", "NA_19.bmp", Viewer.Catalog.GetString("Previous"), true, () => SetPage(CurrentPage - 1), 82, 50, dmi);
+                DataEntryCompleteLabel = new DMITextLabel(Viewer.Catalog.GetStringFmt("{0} entry complete?", Title), IsSplit ? 306 : 334, 50, dmi);
+                YesButton = new DMIYesButton(IsSplit ? 306 : 334, dmi);
                 YesButton.PressedAction = () =>
                 {
                     bool overrideOperational = YesButton.DelayType;
@@ -551,7 +561,7 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                     {
                         return;
                     }
-                    if (overrideOperational) foreach (var check in Definition.OperationalCrossChecks)
+                    if (!overrideOperational) foreach (var check in Definition.OperationalCrossChecks)
                     {
                         var conflict = check.GetConflictingVariables(values);
                         foreach (var name in conflict)
@@ -572,49 +582,60 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                         YesButton.DelayType = true;
                         return;
                     }
-                    string result = WindowTitle + "\n";
-                    foreach (var field in Fields)
-                    {
-                        result += field.Name + "=" + field.AcceptedValue + "\n";
-                    }
-                    //if (DMI.ETCSStatus != null) DMI.ETCSStatus.DriverActionResult = result;
-                    DMI.ExitWindow(this);
+                    SendData(overrideOperational);
                 };
                 YesButton.ExtendedSensitiveArea = new Rectangle(0, 50, 0, 0);
-                PrevButton.Enabled = false;
-                NextButton.Enabled = false;
+                UpdatePageButtons();
             }
-            if (Fields.Count > 4)
+            foreach (var button in Definition.ExtraButtons)
             {
-                NextButton.Enabled = true;
+                ExtraButtons.Add(MenuWindow.CreateButton(button, Definition.ExtraButtonWidth, dmi));
             }
             PrepareLayout();
             Visible = true;
         }
         public override void PrepareFrame(ETCSStatus status)
         {
+            CloseButton.Enabled = Definition.CloseEnabled;
+            for (int i = 0; i < ExtraButtons.Count; i++)
+            {
+                if (ExtraButtons[i] != null) ExtraButtons[i].Enabled = Definition.ExtraButtons[i].Enabled;
+            }
+            var result = Definition.CheckResult;
+            if (result != LastCheckResult)
+            {
+                LastCheckResult = result;
+                if (result != null) HandleCheckResult(result);
+            }
             base.PrepareFrame(status);
             Fields[ActiveField].UpdateCursor();
         }
         public override void Draw(SpriteBatch spriteBatch, Point drawPosition)
         {
             base.Draw(spriteBatch, drawPosition);
-            if (!FullScreen) return;
+            if (!FullScreen || UsesLeftDisplay || IsSplit && !ConfirmationPage) return;
+            int center = IsSplit ? 190 : 204;
+            int top = IsSplit ? 40 : 100;
             foreach (int i in Enumerable.Range(0, Fields.Count))
             {
+                if (Fields[i].HideEcho) continue;
                 {
                     var text = Fields[i].LabelEchoText;
-                    int x = drawPosition.X + (int)Math.Round((204 - text.Position.X - 5) * Scale);
-                    int y = drawPosition.Y + (int)Math.Round((100 + 2 * i * FontHeightLabel) * Scale);
+                    int x = drawPosition.X + (int)Math.Round((center - text.Position.X - 5) * Scale);
+                    int y = drawPosition.Y + (int)Math.Round((top + 2 * i * FontHeightLabel) * Scale);
                     text.Draw(spriteBatch, new Point(x, y));
                 }
                 {
                     var text = Fields[i].DataEchoText;
-                    int x = drawPosition.X + (int)Math.Round((204 + 5) * Scale);
-                    int y = drawPosition.Y + (int)Math.Round((100 + 2*i*FontHeightLabel) * Scale);
+                    int x = drawPosition.X + (int)Math.Round((center + 5) * Scale);
+                    int y = drawPosition.Y + (int)Math.Round((top + 2 * i * FontHeightLabel) * Scale);
                     text.Draw(spriteBatch, new Point(x, y));
                 }
             }
+        }
+        public override List<DMIEchoText> GetEchoTexts()
+        {
+            return Fields.Where(field => !field.HideEcho && field.DataEchoText != null).Select(field => new DMIEchoText(field.Name, field.DataEchoText.Text, field.DataEchoText.Color)).ToList();
         }
         public void PrepareLayout()
         {
@@ -629,27 +650,32 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             Fields[ActiveField].SetSelected(true);
             if (!FullScreen)
             {
-                Fields[0].DataArea.Position = new Point(0, 65);
+                Fields[0].DataArea.Position = new Point(0, 50);
                 areas.Add(Fields[0].DataArea);
             }
             else
             {
-                if (Fields.Count > 4)
+                if (TotalPages > 1)
                 {
-                    SetTitle(Title + " (" + (CurrentPage + 1) + "/" + NumPages + ")");
-                    PrevButton.Position = new Point(416, 400);
-                    NextButton.Position = new Point(498, 400);
+                    SetTitle(Title + " (" + (CurrentPage + 1) + "/" + TotalPages + ")");
+                    PrevButton.Position = new Point(InputAreaX + 82, 400);
+                    NextButton.Position = new Point(InputAreaX + 164, 400);
                     areas.Add(NextButton);
                     areas.Add(PrevButton);
                 }
-                DataEntryCompleteLabel.Position = new Point(0, 330);
-                YesButton.Position = new Point(0, 330+ DataEntryCompleteLabel.Height);
-                areas.Add(DataEntryCompleteLabel);
-                areas.Add(YesButton);
-                for (int i = 4 * (ActiveField / 4); i < Fields.Count && i < (4 * (ActiveField / 4 + 1)); i++)
+                if (!UsesLeftDisplay && (!IsSplit || ConfirmationPage))
                 {
-                    Fields[i].LabelArea.Position = new Point(334, (i % 4) * 50);
-                    Fields[i].DataArea.Position = new Point(334 + Fields[i].LabelArea.Width, (i % 4) * 50);
+                    // In split screens, the last row is used by the navigation buttons
+                    int y = IsSplit ? 300 : 350;
+                    DataEntryCompleteLabel.Position = new Point(0, y);
+                    YesButton.Position = new Point(0, y + 50);
+                    areas.Add(DataEntryCompleteLabel);
+                    areas.Add(YesButton);
+                }
+                for (int i = 4 * (ActiveField / 4); !ConfirmationPage && i < Fields.Count && i < (4 * (ActiveField / 4 + 1)); i++)
+                {
+                    Fields[i].LabelArea.Position = new Point(InputAreaX, (i % 4) * 50);
+                    Fields[i].DataArea.Position = new Point(InputAreaX + Fields[i].LabelArea.Width, (i % 4) * 50);
                     areas.Add(Fields[i].LabelArea);
                     areas.Add(Fields[i].DataArea);
                 }
@@ -669,70 +695,111 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                 }
                 else if (i+keyboard.CurrentKeyPage*11 < keyboard.Keys.Count) KeyboardButtons[i] = field.Keyboard.Keys[i + keyboard.CurrentKeyPage * 11];
             }
-            for (int i = 0; i < KeyboardButtons.Length; i++)
+            for (int i = 0; !ConfirmationPage && i < KeyboardButtons.Length; i++)
             {
                 if (KeyboardButtons[i] == null) continue;
-                KeyboardButtons[i].Position = new Point((FullScreen ? 334 : 0) + i % 3 * 102, 200 + 50 * (i / 3));
+                KeyboardButtons[i].Position = new Point(InputAreaX + i % 3 * 102, 200 + 50 * (i / 3));
                 areas.Add(KeyboardButtons[i]);
             }
+            for (int i = 0; i < ExtraButtons.Count; i++)
+            {
+                if (ExtraButtons[i] == null) continue;
+                ExtraButtons[i].Position = new Point(InputAreaX + 306 - Definition.ExtraButtonWidth * (ExtraButtons.Count - i), 400);
+                areas.Add(ExtraButtons[i]);
+            }
+            foreach (var area in areas) area.Visible = true;
             SubAreas = areas;
+        }
+        void SetPage(int page)
+        {
+            if (page < 0 || page >= TotalPages) return;
+            ConfirmationPage = page == NumPages;
+            if (!ConfirmationPage) ActiveField = 4 * page;
+            UpdatePageButtons();
+            PrepareLayout();
+        }
+        void UpdatePageButtons()
+        {
+            NextButton.Enabled = CurrentPage + 1 < TotalPages;
+            PrevButton.Enabled = CurrentPage > 0;
+        }
+        /// <summary>
+        /// Send all the values to the TCS, which will close the window if they are correct
+        /// </summary>
+        void SendData(bool skipOperationalCheck)
+        {
+            var values = new Dictionary<string, string>();
+            foreach (var field in Fields)
+            {
+                values[field.Name] = field.AcceptedValue;
+            }
+            var action = new DMIDriverAction(DMIDriverActionType.DataEntryComplete) { WindowTitle = Definition.WindowTitle, Values = values, SkipOperationalCheck = skipOperationalCheck };
+            if (!DMI.SendDriverAction(action)) DMI.ExitWindow(this);
+        }
+        /// <summary>
+        /// The driver has modified some value, so it has to be accepted again
+        /// </summary>
+        public void ValueModified()
+        {
+            WaitingCheckResult = false;
+            if (YesButton != null) YesButton.Enabled = false;
+            UnlockNavigationButtons();
+        }
+        void HandleCheckResult(DMIFieldCheckResult result)
+        {
+            if (!WaitingCheckResult) return;
+            var field = Fields[ActiveField];
+            if (field.Name != result.Name) return;
+            WaitingCheckResult = false;
+            field.SetCheckResult(result.TechnicalRangeValid, result.TechnicalResolutionValid, result.OperationalRangeValid);
+            if (result.TechnicalRangeValid && result.TechnicalResolutionValid && result.OperationalRangeValid)
+            {
+                field.SetAccepted(true);
+                UnlockNavigationButtons();
+                SelectNextField();
+            }
+            else if (result.TechnicalRangeValid && result.TechnicalResolutionValid)
+            {
+                // The driver is allowed to overrule the operational check
+                field.DataArea.DelayType = true;
+                field.DataArea.Enabled = true;
+            }
+        }
+        void SelectNextField()
+        {
+            ActiveField = ActiveField + 1 < Fields.Count ? ActiveField + 1 : 0;
+            YesButton.Enabled = Fields.All(f => f.Accepted);
+            ConfirmationPage = IsSplit && YesButton.Enabled;
+            UpdatePageButtons();
+            PrepareLayout();
         }
         public void FieldSelected(int index)
         {
-            if (!FullScreen)
-            {
-                var field = Fields[index];
-                bool overrideOperational = field.DataArea.DelayType;
-                field.SetAccepted(true);
-                if (field.TechnicalRangeInvalid || field.TechnicalResolutionInvalid || (field.OperationalRangeInvalid && !overrideOperational))
-                {
-                    if (field.OperationalRangeInvalid) field.DataArea.DelayType = true;
-                    return;
-                }
-                string result = WindowTitle + "\n";
-                result += field.Name + "=" + field.AcceptedValue + "\n";
-                //if (DMI.ETCSStatus != null) DMI.ETCSStatus.DriverActionResult = result;
-                DMI.ExitWindow(this);
-            }
-            else if (ActiveField == index)
-            {
-                var field = Fields[index];
-                bool overrideOperational = field.DataArea.DelayType;
-                field.SetAccepted(true);
-                if (field.TechnicalRangeInvalid || field.TechnicalResolutionInvalid || (field.OperationalRangeInvalid && !overrideOperational))
-                {
-                    if (field.OperationalRangeInvalid) Fields[index].DataArea.DelayType = true;
-                    for (int i=0; i<Fields.Count; i++)
-                    {
-                        if (i != index) Fields[i].DataArea.Enabled = false;
-                    }
-                    PrevButton.Enabled = false;
-                    NextButton.Enabled = false;
-                    return;
-                }
-                if (index + 1 < Fields.Count) ActiveField++;
-                else ActiveField = 0;
-                NextButton.Enabled = CurrentPage + 1 < NumPages;
-                PrevButton.Enabled = CurrentPage > 0;
-                bool allaccepted = true;
-                foreach (var f in Fields)
-                {
-                    if (!f.Accepted)
-                    {
-                        allaccepted = false;
-                        break;
-                    }
-                }
-                if (allaccepted)
-                    YesButton.Enabled = true;
-                else
-                    YesButton.Enabled = false;
-                PrepareLayout();
-            }
-            else
+            var field = Fields[index];
+            if (index != ActiveField)
             {
                 ActiveField = index;
                 PrepareLayout();
+                return;
+            }
+            if (!field.HasValue || WaitingCheckResult) return;
+            if (!FullScreen)
+            {
+                field.SetAccepted(true);
+                SendData(false);
+            }
+            else if (Definition.CheckedByTCS)
+            {
+                bool skipOperationalCheck = field.DataArea.DelayType;
+                foreach (var f in Fields) f.DataArea.Enabled = false;
+                NextButton.Enabled = PrevButton.Enabled = YesButton.Enabled = false;
+                WaitingCheckResult = true;
+                DMI.SendDriverAction(new DMIDriverAction(DMIDriverActionType.ValidateField) { WindowTitle = Definition.WindowTitle, Name = field.Name, Value = field.EnteredValue, SkipOperationalCheck = skipOperationalCheck });
+            }
+            else
+            {
+                field.SetAccepted(true);
+                SelectNextField();
             }
         }
         public override void ScaleChanged()
@@ -741,6 +808,12 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             LabelFont = GetFont(FontHeightLabel);
             foreach (DataEntryField field in Fields)
                 field.ScaleChanged();
+            NextButton?.ScaleChanged();
+            PrevButton?.ScaleChanged();
+            YesButton?.ScaleChanged();
+            DataEntryCompleteLabel?.ScaleChanged();
+            foreach (var button in ExtraButtons)
+                button?.ScaleChanged();
         }
         public void UnlockNavigationButtons()
         {
@@ -751,10 +824,71 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
             }
             if (FullScreen)
             {
-                PrevButton.Enabled = CurrentPage > 0;
-                NextButton.Enabled = CurrentPage + 1 < NumPages;
+                UpdatePageButtons();
                 YesButton.DelayType = false;
             }
+        }
+    }
+
+    /// <summary>
+    /// Left half of a window that covers the full screen, when the DMI is divided in two displays.
+    /// The content is controlled by the right half.
+    /// </summary>
+    public class LeftHalfWindow : DMIWindow
+    {
+        const int FontHeight = 12;
+        const int TitleHeight = 24;
+        const int TextCenterX = 204;
+        public readonly DMISubwindow RightWindow;
+        readonly DataEntryWindow DataEntry;
+        readonly DataEntryWindow.DMIYesButton YesButton;
+        List<TextPrimitive> EchoTexts = new List<TextPrimitive>();
+        public LeftHalfWindow(DMISubwindow rightWindow, DriverMachineInterface dmi) : base(dmi, 334, 450)
+        {
+            RightWindow = rightWindow;
+            FullScreen = true;
+            BackgroundColor = dmi.BlackWhiteTheme ? Color.Black : ColorBackground;
+            DataEntry = rightWindow as DataEntryWindow;
+            if (DataEntry != null)
+            {
+                AddToLayout(new DMITextLabel(Viewer.Catalog.GetStringFmt("{0} entry complete?", DataEntry.Definition.WindowTitle), 334, 50, dmi), new Point(0, 350));
+                YesButton = new DataEntryWindow.DMIYesButton(334, dmi);
+                YesButton.PressedAction = () => DataEntry.YesButton.PressedAction();
+                YesButton.ExtendedSensitiveArea = new Rectangle(0, 50, 0, 0);
+                AddToLayout(YesButton, new Point(0, 400));
+            }
+            Visible = true;
+        }
+        public override void PrepareFrame(ETCSStatus status)
+        {
+            if (YesButton != null)
+            {
+                YesButton.Enabled = DataEntry.YesButton.Enabled;
+                YesButton.DelayType = DataEntry.YesButton.DelayType;
+            }
+            var font = GetFont(FontHeight);
+            var texts = new List<TextPrimitive>();
+            texts.Add(CreateRightAlignedText(GetSingleLine(RightWindow.WindowTitle), Width - 5, TitleHeight / 2f, ColorGrey, font));
+            int y = 100;
+            foreach (var echo in RightWindow.GetEchoTexts())
+            {
+                texts.Add(new TextPrimitive(new Point(TextCenterX + 5, y), echo.ValueColor, echo.Value ?? "", font));
+                foreach (var line in GetLines(echo.Label, TextCenterX - 10, font))
+                {
+                    float labelWidth = font.MeasureString(line) / Scale;
+                    texts.Add(new TextPrimitive(new Point((int)(TextCenterX - 5 - labelWidth), y), Color.White, line, font));
+                    y += 2 * FontHeight;
+                }
+            }
+            EchoTexts = texts;
+            base.PrepareFrame(status);
+        }
+        public override void Draw(SpriteBatch spriteBatch, Point drawPosition)
+        {
+            if (!Visible) return;
+            base.Draw(spriteBatch, drawPosition);
+            DrawRectangle(spriteBatch, drawPosition, 0, 0, Width, TitleHeight, Color.Black);
+            foreach (var text in EchoTexts) DrawText(spriteBatch, drawPosition, text);
         }
     }
 }

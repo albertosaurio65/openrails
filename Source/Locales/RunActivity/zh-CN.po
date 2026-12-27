@@ -2789,6 +2789,31 @@ msgctxt "BrakeStatus"
 msgid "Flow"
 msgstr "流动"
 
+msgid "Main"
+msgstr "主页"
+
+msgid "Over-\nride"
+msgstr "越行"
+
+msgid "Data\nview"
+msgstr "数据\n总览"
+
+msgid "Spec"
+msgstr "其它"
+
+msgid "Override"
+msgstr "越行"
+
+msgid "Special"
+msgstr "其它"
+
+msgid "Settings"
+msgstr "设置"
+
+#, csharp-format
+msgid "{0} entry complete?"
+msgstr "{0} 确认数据?"
+
 #~ msgid "Current SMS"
 #~ msgstr "现有短信"
 

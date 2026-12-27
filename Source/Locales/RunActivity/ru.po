@@ -3874,6 +3874,31 @@ msgstr "Затянут"
 msgid "Connected"
 msgstr "Соединено"
 
+msgid "Main"
+msgstr "Меню"
+
+msgid "Over-\nride"
+msgstr "Пропу-\nстить"
+
+msgid "Data\nview"
+msgstr "Просмотр\nданных"
+
+msgid "Spec"
+msgstr "Характеристики"
+
+msgid "Override"
+msgstr "Пропустить"
+
+msgid "Special"
+msgstr "Специальный"
+
+msgid "Settings"
+msgstr "Настройки"
+
+#, csharp-format
+msgid "{0} entry complete?"
+msgstr "{0} запись завершена?"
+
 #~ msgid "Wind Speed:"
 #~ msgstr "Скорость ветра:"
 

@@ -30,7 +30,7 @@ using static Orts.Viewer3D.RollingStock.Subsystems.ETCS.DriverMachineInterface;
 
 namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
 {
-    // Compliant with ERA_ERTMS_015560 version 3.6.0 (ETCS DRIVER MACHINE INTERFACE)
+    // Compliant with ERA_ERTMS_015560 version 4.0.0 (ETCS DRIVER MACHINE INTERFACE)
     public class CircularSpeedGauge : DMIArea
     {
         // These constants are from ETCS specification
@@ -41,19 +41,20 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         const float MidSpeedKMpH = 200;
         const float MidSpeedMpH = 124.2f;
         const int RadiusOutside = 125;
+        const int RadiusHookOutside = 137;
+        const int RadiusSetSpeed = 111;
         const int LineFull = 25;
         const int LineHalf = 15;
         const float FontHeightDial = 16;
-        const float FontHeightReleaseSpeed = 17;
         const float FontHeightCurrentSpeed = 18;
 
         const int LineQuarter = 11;
-        const int RadiusText = 99;
+        const int DigitHeightDial = 16;
+        const int DialTextMargin = 2;
         readonly int[] CurrentSpeedPosition = new int[] { 150, 135, 120, 137 }; // x 10^0, x 10^1, x 10^2, y
-        readonly Point ReleaseSpeedPosition = new Point(26 - 6, 274 - 8);
         readonly int[] UnitCenterPosition = new int[] { 140, 204 };
-        // 240 and 260 are non-standard scales by ETA, but national railways often use one of these instead of 250
-        readonly int[] StandardScalesKMpH = new int[] { 140, 150, 180, 240, 250, 260, 280, 400 };
+        // 160, 200, 240 and 260 are non-standard scales by ETA, but national railways often use one of these instead of 180 or 250
+        readonly int[] StandardScalesKMpH = new int[] { 140, 150, 160, 180, 200, 240, 250, 260, 280, 400 };
         readonly int[] StandardScalesMpH = new int[] { 87, 111, 155, 248 };
 
         const string UnitMetricString = "km/h";
@@ -83,14 +84,16 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         int SourceMaxSpeed;
         int SpeedText;
         float CurrentSpeedAngle;
-        readonly TextPrimitive ReleaseSpeed;
         readonly TextPrimitive[] CurrentSpeed;
         List<TextPrimitive> DialSpeeds;
         List<Vector4> DialLineCoords;
         Func<float, float> SpeedFromMpS;
 
         WindowTextFont FontDialSpeeds;
-        WindowTextFont FontReleaseSpeed;
+        Texture2D SetSpeedTexture;
+        float? SetSpeedAngle;
+        float? PermittedSpeedHookAngle;
+        float? TargetSpeedHookAngle;
         WindowTextFont FontCurrentSpeed;
 
         public CircularSpeedGauge(int maxSpeed, bool unitMetric, bool unitVisible, bool dialQuarterLines, int maxVisibleScale, DriverMachineInterface dmi) : base(dmi, 280, 300)
@@ -107,8 +110,6 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             CurrentSpeed = new TextPrimitive[3];
             foreach (int i in Enumerable.Range(0, CurrentSpeed.Length))
                 CurrentSpeed[i] = new TextPrimitive(new Point(CurrentSpeedPosition[i], CurrentSpeedPosition[3]), Color.Black, "0", FontCurrentSpeed);
-
-            ReleaseSpeed = new TextPrimitive(ReleaseSpeedPosition, ColorGrey, String.Empty, FontReleaseSpeed);
 
             if (NeedleTextureData == null)
             {
@@ -153,14 +154,11 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         }
         void SetFont()
         {
-            FontDialSpeeds = GetFont(FontHeightDial, true);
-            FontReleaseSpeed = GetFont(FontHeightReleaseSpeed);
-            FontCurrentSpeed = GetFont(FontHeightCurrentSpeed, true);
+            FontDialSpeeds = GetFont(FontHeightDial);
+            FontCurrentSpeed = GetFont(FontHeightCurrentSpeed);
 
             foreach (var text in DialSpeeds)
                 text.Font = FontDialSpeeds;
-            if (ReleaseSpeed != null)
-                ReleaseSpeed.Font = FontReleaseSpeed;
             if (CurrentSpeed != null)
                 foreach (var text in CurrentSpeed)
                     text.Font = FontCurrentSpeed;
@@ -217,20 +215,12 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                             || !UnitMetric && speed % 40 == 0)
                         {
                             var textWidth = FontDialSpeeds.MeasureString(speed.ToString()) / Scale;
-                            GetXY(RadiusText, angle, ref x, ref y);
-                            x -= textWidth / 2f * (1f + (float)Math.Sin(angle));
-                            y -= textHeight / 2f * (1f - (float)Math.Cos(angle));
-                            // Cheating for better outlook:
-                            if (UnitMetric && 240 <= MaxSpeed && MaxSpeed <= 260)
-                            {
-                                switch (speed)
-                                {
-                                    case 100: x -= textWidth / 4f; break;
-                                    case 120: x -= textWidth / 10f; y -= textHeight / 6f; break;
-                                    case 140: x += textWidth / 6f; y -= textHeight / 6f; break;
-                                }
-                            }
-                            DialSpeeds.Add(new TextPrimitive(new Point((int)x, (int)y), Color.White, speed.ToString(), FontDialSpeeds));
+                            // Leave the same space between each line and its number, regardless of the angle
+                            float halfText = Math.Min(textWidth / 2f / Math.Max(Math.Abs((float)Math.Sin(angle)), 0.001f), DigitHeightDial / 2f / Math.Max(Math.Abs((float)Math.Cos(angle)), 0.001f));
+                            GetXY(RadiusOutside - LineFull - DialTextMargin - halfText, angle, ref x, ref y);
+                            x -= textWidth / 2f;
+                            y -= textHeight / 2f;
+                            DialSpeeds.Add(new TextPrimitive(new Point((int)Math.Round(x), (int)Math.Round(y)), Color.White, speed.ToString(), FontDialSpeeds));
                         }
                     }
                     else
@@ -311,7 +301,9 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             if (currentSpeed > permittedSpeed && currentSpeed > interventionSpeed)
                 interventionSpeed = Math.Max(SpeedText, releaseSpeed);
 
-            switch (status.CurrentMode)
+            // National Systems may provide the same information as in FS mode
+            var mode = status.CurrentMode == Mode.SN && status.NationalSpeedInformationShown ? Mode.FS : status.CurrentMode;
+            switch (mode)
             {
                 case Mode.SB:
                 case Mode.NL:
@@ -360,10 +352,11 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                     break;
                 case Mode.SN:
                     // TODO: Allow direct management of colors from STM
+                    NeedleColor = ColorGrey;
                     break;
             }
             SpeedColor = NeedleColor == ColorRed ? Color.White : Color.Black;
-            if (status.CurrentMode == Mode.FS)
+            if (mode == Mode.FS)
             {
                 GaugeColor = status.CurrentMonitor == Monitor.TargetSpeed || status.CurrentMonitor == Monitor.ReleaseSpeed ? ColorYellow : Color.White;
                 if (status.CurrentSupervisionStatus != SupervisionStatus.Overspeed && status.CurrentSupervisionStatus != SupervisionStatus.Warning && status.CurrentSupervisionStatus != SupervisionStatus.Intervention)
@@ -385,7 +378,42 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 CurrentSpeed[i].Text = (SpeedText >= d || SpeedText == 0 && d == 1) ? (SpeedText / d % 10).ToString() : String.Empty;
             }
 
-            ReleaseSpeed.Text = releaseSpeed > 0 ? releaseSpeed.ToString() : String.Empty;
+            SetSpeedAngle = status.SetSpeedMpS >= 0 ? (float?)Speed2Angle(SpeedFromMpS(status.SetSpeedMpS.Value)) : null;
+            SetBasicSpeedHooks(status, permittedSpeed, targetSpeed);
+        }
+
+        /// <summary>
+        /// Basic speed hooks show permitted speed and target speed in the modes where the circular speed gauge is not displayed
+        /// </summary>
+        void SetBasicSpeedHooks(ETCSStatus status, int permittedSpeed, int targetSpeed)
+        {
+            bool permittedShown = false;
+            bool targetShown = false;
+            switch (status.CurrentMode)
+            {
+                case Mode.OS:
+                case Mode.SR:
+                    permittedShown = DMI.SpeedInformationToggled;
+                    targetShown = permittedShown && (status.CurrentMonitor != Monitor.CeilingSpeed || targetSpeed < permittedSpeed);
+                    break;
+                case Mode.SH:
+                    permittedShown = DMI.SpeedInformationToggled;
+                    break;
+                case Mode.RV:
+                    permittedShown = true;
+                    break;
+            }
+            PermittedSpeedHookAngle = permittedShown ? (float?)Speed2Angle(permittedSpeed) : null;
+            TargetSpeedHookAngle = targetShown ? (float?)Speed2Angle(targetSpeed) : null;
+        }
+
+        /// <summary>
+        /// Draw a hook overlapping the outer border of the speed dial. The upper limit is located at the given angle
+        /// </summary>
+        void DrawHook(SpriteBatch spriteBatch, Point position, float angle, int width, Color color)
+        {
+            var centre = new Vector2(position.X + Width * Scale / 2f, position.Y + Height * Scale / 2f);
+            spriteBatch.Draw(ColorTexture, centre, null, color, angle, new Vector2(1, RadiusHookOutside / 20f), new Vector2(width * Scale, 20 * Scale), SpriteEffects.None, 0);
         }
 
         public override void PrepareFrame(ETCSStatus status)
@@ -435,6 +463,9 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 text.Draw(spriteBatch, new Point(x, y));
             }
 
+            if (TargetSpeedHookAngle.HasValue) DrawHook(spriteBatch, position, TargetSpeedHookAngle.Value, 10, ColorMediumGrey);
+            if (PermittedSpeedHookAngle.HasValue) DrawHook(spriteBatch, position, PermittedSpeedHookAngle.Value, 6, Color.White);
+
             x = position.X + (int)(Width * Scale / 2f);
             y = position.Y + (int)(Height * Scale / 2f);
             spriteBatch.Draw(NeedleTexture, new Vector2(x, y), null, NeedleColor, CurrentSpeedAngle, new Vector2(8, 105), Scale, SpriteEffects.None, 0);
@@ -448,12 +479,30 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 text.Draw(spriteBatch, new Point(x, y));
             }
 
-            if (ReleaseSpeed.Text != String.Empty)
+            if (SetSpeedAngle.HasValue)
             {
-                x = position.X + (int)(ReleaseSpeed.Position.X * Scale);
-                y = position.Y + (int)(ReleaseSpeed.Position.Y * Scale);
-                ReleaseSpeed.Draw(spriteBatch, new Point(x, y));
+                if (SetSpeedTexture == null) SetSpeedTexture = CreateCircleTexture(spriteBatch.GraphicsDevice, 64);
+                float circleX = 0, circleY = 0;
+                GetXY(RadiusSetSpeed, SetSpeedAngle.Value, ref circleX, ref circleY);
+                // White circle with a diameter of 10 cells
+                spriteBatch.Draw(SetSpeedTexture, new Vector2(position.X + (circleX - 5) * Scale, position.Y + (circleY - 5) * Scale), null, Color.White, 0, Vector2.Zero, 10 * Scale / SetSpeedTexture.Width, SpriteEffects.None, 0);
             }
+        }
+
+        static Texture2D CreateCircleTexture(GraphicsDevice graphicsDevice, int size)
+        {
+            var data = new Color[size * size];
+            float radius = size / 2f;
+            for (int i = 0; i < data.Length; i++)
+            {
+                float dx = i % size + 0.5f - radius;
+                float dy = i / size + 0.5f - radius;
+                float coverage = MathHelper.Clamp(radius - (float)Math.Sqrt(dx * dx + dy * dy), 0, 1);
+                data[i] = new Color(255, 255, 255, (int)(255 * coverage));
+            }
+            var texture = new Texture2D(graphicsDevice, size, size);
+            texture.SetData(data);
+            return texture;
         }
     }
     public class TTIandLSSMArea : DMIArea
@@ -461,15 +510,33 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         int TTIWidth;
         Color TTIColor;
         const int T_dispTTI = 14;
+        const float FontHeightLSSMA = 12;
+        TextPrimitive LSSMAText;
+        int? LSSMA;
+        Texture2D LSSMATexture;
         public TTIandLSSMArea(DriverMachineInterface dmi) : base(dmi, 54, 54)
         {
 
         }
+        void SetLSSMA(int? speed)
+        {
+            LSSMA = speed;
+            LSSMATexture = DMI.LoadTexture("LS_01.bmp");
+            LSSMAText = speed.HasValue ? CreateCenteredText(speed.Value.ToString(), Width / 2f, Height / 2f, ColorGrey, GetFont(FontHeightLSSMA)) : null;
+        }
+        public override void ScaleChanged()
+        {
+            SetLSSMA(LSSMA);
+        }
         public override void PrepareFrame(ETCSStatus status)
         {
+            int? lssma = status.CurrentMode == Mode.LS && status.LowestSupervisedSpeedMpS.HasValue ? (int?)Math.Round(DMI.SpeedFromMpS(status.LowestSupervisedSpeedMpS.Value)) : null;
+            if (lssma != LSSMA) SetLSSMA(lssma);
             TTIWidth = 0;
             float? tti = null;
-            if (status.TimeToIndicationS.HasValue)
+            // In OS and SR modes, it is only shown when requested by the driver
+            bool indicationShown = status.CurrentMode != Mode.OS && status.CurrentMode != Mode.SR || DMI.SpeedInformationToggled;
+            if (status.TimeToIndicationS.HasValue && indicationShown)
             {
                 TTIColor = Color.White;
                 tti = status.TimeToIndicationS;
@@ -508,8 +575,14 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             base.Draw(spriteBatch, drawPosition);
             if (TTIWidth > 0)
             {
-                if (TTIColor == Color.White) DrawRectangle(spriteBatch, drawPosition, 0, 0, 54, 54, ColorDarkGrey);
-                DrawRectangle(spriteBatch, drawPosition, (54 - TTIWidth) / 2, (54 - TTIWidth) / 2, TTIWidth, TTIWidth, TTIColor);
+                if (TTIColor == Color.White) DrawRectangle(spriteBatch, drawPosition, 2, 2, 50, 50, ColorDarkGrey);
+                DrawRectangle(spriteBatch, drawPosition, (54 - TTIWidth) / 2f, (54 - TTIWidth) / 2f, TTIWidth, TTIWidth, TTIColor);
+            }
+            var lssma = LSSMAText;
+            if (lssma != null)
+            {
+                DrawSymbol(spriteBatch, LSSMATexture, drawPosition, 2, 2);
+                DrawText(spriteBatch, drawPosition, lssma);
             }
         }
     }
@@ -536,26 +609,43 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
 
                 // Distance speed lines
                 foreach (int i in Enumerable.Range(0, 11))
-                    DrawIntRectangle(spriteBatch, position, DistanceLinePositionsX[i], DistanceLinePositionsY[i] + 30, 25 - DistanceLinePositionsX[i], (int)Math.Max(1, 1 / Scale), ColorGrey);
+                    DrawIntRectangle(spriteBatch, position, DistanceLinePositionsX[i], DistanceLinePositionsY[i] + 30, 25 - DistanceLinePositionsX[i], DistanceLinePositionsX[i] == 12 ? 2 : 1, ColorGrey);
             }
             if (DisplayDistanceText)
             {
-                int x = position.X + (int)Math.Round(TargetDistanceText.Position.X * Scale);
-                int y = position.Y + (int)Math.Round((TargetDistanceText.Position.Y + 54) * Scale);
-                TargetDistanceText.Draw(spriteBatch, new Point(x, y));
+                DrawText(spriteBatch, position, TargetDistanceText);
             }
         }
         public override void PrepareFrame(ETCSStatus status)
         {
             DisplayDistanceBar = DisplayDistanceText = false;
             if (!status.TargetDistanceM.HasValue) return;
-            if (status.CurrentMode == Mode.OS || status.CurrentMode == Mode.SR) return;
+            switch (status.CurrentMode)
+            {
+                case Mode.SB:
+                case Mode.SH:
+                case Mode.UN:
+                case Mode.PT:
+                case Mode.TR:
+                case Mode.NL:
+                case Mode.LS:
+                    return;
+                case Mode.OS:
+                case Mode.SR:
+                    // The bar is not shown, and the number only if requested by the driver
+                    DisplayDistanceText = DMI.SpeedInformationToggled;
+                    break;
+                default:
+                    DisplayDistanceText = true;
+                    DisplayDistanceBar = true;
+                    break;
+            }
 
-            float dist = status.TargetDistanceM.Value;
-            
-            var text = (((int)(dist / 10)) * 10).ToString();
-            var fontSize = TargetDistanceFont.MeasureString(text) / Scale;
-            TargetDistanceText = new TextPrimitive(new Point((int)(54 - fontSize), (int)(30 - FontHeightTargetDistance) / 2), ColorGrey, text, TargetDistanceFont);
+            float dist = Math.Max(status.TargetDistanceM.Value, 0);
+
+            // Area A2 (54x30): vertically centered, right aligned with an indent of 10 cells, rounded to the nearest unit of 10
+            var text = ((int)Math.Round(dist / 10) * 10).ToString();
+            TargetDistanceText = CreateRightAlignedText(text, Width - 10, 30 / 2f, ColorGrey, TargetDistanceFont);
 
             if (dist > 1000) dist = 1000;
             double h;
@@ -566,9 +656,6 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 h += (Math.Log10(dist) - 2) * (152 + 1);
             }
             DistanceBar = new Vector4(29, 186 - (float)h, 10, (float)h);
-
-            DisplayDistanceText = true;
-            DisplayDistanceBar = status.CurrentMode != Mode.SR;
         }
         public override void ScaleChanged()
         {

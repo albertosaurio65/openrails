@@ -3916,6 +3916,31 @@ msgctxt "BrakeStatus"
 msgid "Flow"
 msgstr "Fogyaszt."
 
+msgid "Main"
+msgstr "Fő"
+
+msgid "Over-\nride"
+msgstr "Felül-\nbírálás"
+
+msgid "Data\nview"
+msgstr "Adat\nKilátás"
+
+msgid "Spec"
+msgstr "Különleges"
+
+msgid "Override"
+msgstr "Túlfutás"
+
+msgid "Special"
+msgstr "Különleges"
+
+msgid "Settings"
+msgstr "Beállítások"
+
+#, csharp-format
+msgid "{0} entry complete?"
+msgstr "{0} teljes belépés?"
+
 #~ msgid "Confirmations visible"
 #~ msgstr "Visszajelzések láthatóak"
 

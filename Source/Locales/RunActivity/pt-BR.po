@@ -1526,3 +1526,28 @@ msgstr "Trabalhando"
 msgctxt "DieselEngine"
 msgid "Stopped"
 msgstr "Parado"
+
+msgid "Main"
+msgstr "Menu"
+
+msgid "Over-\nride"
+msgstr "Superação"
+
+msgid "Data\nview"
+msgstr "Dados"
+
+msgid "Spec"
+msgstr "Especial"
+
+msgid "Override"
+msgstr "Superação"
+
+msgid "Special"
+msgstr "Especial"
+
+msgid "Settings"
+msgstr "Configurações"
+
+#, csharp-format
+msgid "{0} entry complete?"
+msgstr "{0} entrada completa?"

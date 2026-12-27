@@ -537,6 +537,31 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
     }
 
     /// <summary>
+    /// Cab control shown inside the display, e.g. the state of the doors or the pantographs
+    /// </summary>
+    public class CabIconArea : DMIArea
+    {
+        readonly CabViewDiscreteRenderer Icon;
+        Texture2D Texture;
+        public CabIconArea(CabViewDiscreteRenderer icon, int width, int height, DriverMachineInterface dmi) : base(dmi, width, height)
+        {
+            Icon = icon;
+        }
+        public override void PrepareFrame(ETCSStatus status)
+        {
+            Texture = Icon.GetETCSIcon();
+        }
+        public override void Draw(SpriteBatch spriteBatch, Point drawPosition)
+        {
+            var texture = Texture;
+            if (texture == null) return;
+            float scale = Math.Min(Width * Scale / texture.Width, Height * Scale / texture.Height);
+            var position = new Vector2(drawPosition.X + (Width * Scale - texture.Width * scale) / 2, drawPosition.Y + (Height * Scale - texture.Height * scale) / 2);
+            spriteBatch.Draw(texture, position, null, Color.White, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
+        }
+    }
+
+    /// <summary>
     /// Question box shown in the planning area to ask the driver if the track ahead is free
     /// </summary>
     public class TrackAheadFreeArea

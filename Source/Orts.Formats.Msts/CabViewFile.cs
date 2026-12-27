@@ -1453,6 +1453,10 @@ namespace Orts.Formats.Msts
     public class CVCMultiStateDisplay : CVCWithFrames
     {
          public List<double> MSStyles = new List<double>();
+         /// <summary>
+         /// Position inside the ETCS display, in a 640x480 screen. If set, the control is part of the display
+         /// </summary>
+         public Rectangle? ETCSPosition;
 
            public CVCMultiStateDisplay(STFReader stf, string basepath)
         {
@@ -1461,6 +1465,11 @@ namespace Orts.Formats.Msts
             stf.ParseBlock(new STFReader.TokenProcessor[] {
                 new STFReader.TokenProcessor("type", ()=>{ ParseType(stf); }),
                 new STFReader.TokenProcessor("position", ()=>{ ParsePosition(stf);  }),
+                new STFReader.TokenProcessor("ortsetcsposition", ()=>{
+                    stf.MustMatch("(");
+                    ETCSPosition = new Rectangle(stf.ReadInt(null), stf.ReadInt(null), stf.ReadInt(null), stf.ReadInt(null));
+                    stf.SkipRestOfBlock();
+                }),
                 new STFReader.TokenProcessor("scalerange", ()=>{ ParseScaleRange(stf); }),
                 new STFReader.TokenProcessor("graphic", ()=>{ ParseGraphic(stf, basepath); }),
                 new STFReader.TokenProcessor("units", ()=>{ ParseUnits(stf); }),

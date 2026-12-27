@@ -1339,6 +1339,7 @@ namespace Orts.Viewer3D.RollingStock
                             }
                         }
                     }
+                    AddETCSIcons(CabViewControlRenderersList[i]);
                 }
                 i++;
             }
@@ -1461,8 +1462,26 @@ namespace Orts.Viewer3D.RollingStock
                     }
                 }
             }
+            AddETCSIcons(CabViewControlRenderersList[i]);
             #endregion
         }
+
+        /// <summary>
+        /// Add controls with a position inside the ETCS display to all the displays of the same cab view
+        /// </summary>
+        static void AddETCSIcons(List<CabViewControlRenderer> renderers)
+        {
+            foreach (var icon in renderers.OfType<CabViewDiscreteRenderer>())
+            {
+                if (!((icon.Control as CVCMultiStateDisplay)?.ETCSPosition is Rectangle position)) continue;
+                foreach (var display in renderers.OfType<DriverMachineInterfaceRenderer>())
+                {
+                    if (display.Control.CabViewpoint == icon.Control.CabViewpoint && display.AddIcon(icon, position)) icon.ShownInETCS = true;
+                }
+                if (!icon.ShownInETCS) Trace.TraceWarning("ORTSETCSPosition of control {0} is not inside an ETCS display", icon.Control.ControlType);
+            }
+        }
+
         public void PrepareFrame(RenderFrame frame, ElapsedTime elapsedTime)
         {
             if (!_Locomotive.ShowCab)
@@ -2009,6 +2028,10 @@ namespace Orts.Viewer3D.RollingStock
         int OldFrameIndex = 0;
         public bool ButtonState = false;
         int SplitIndex = -1;
+        /// <summary>
+        /// The ETCS display draws this control
+        /// </summary>
+        public bool ShownInETCS;
 
         /// <summary>
         /// Accumulated mouse movement. Used for controls with no assigned notch controllers, e.g. headlight and reverser.
@@ -2058,8 +2081,23 @@ namespace Orts.Viewer3D.RollingStock
             SplitIndex = splitIndex;
         }
 
+        /// <summary>
+        /// Get the image to be shown in the ETCS display, or null if it is hidden.
+        /// Like the rest of the display, it is not affected by the cab light.
+        /// </summary>
+        public Texture2D GetETCSIcon()
+        {
+            if (!IsPowered && Control.HideIfDisabled) return null;
+            var index = GetDrawIndex();
+            var styles = (Control as CVCMultiStateDisplay).MSStyles;
+            if (styles.Count > index && styles[index] == 1 && Viewer.Simulator.ClockTime % CVCFlashTimeTotal > CVCFlashTimeOn) return null;
+            var texture = CABTextureManager.GetTextureByIndexes(Control.ACEFile, index, false, false, out _, HasCabLightDirectory);
+            return texture == SharedMaterialManager.MissingTexture ? null : texture;
+        }
+
         public override void PrepareFrame(RenderFrame frame, ElapsedTime elapsedTime)
         {
+            if (ShownInETCS) return;
             var index = GetDrawIndex();
 
             var mS = Control as CVCMultiStateDisplay;

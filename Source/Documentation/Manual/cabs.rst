@@ -119,6 +119,46 @@ the .s file that will be replaced at runtime with the dynamic picture of the
 display. This parameter is mandatory. If omitted, or the named texture cannot 
 be found in the model, no display will be shown.
 
+.. index::
+   single: ORTSETCSPosition
+
+Icons inside the ETCS display
+-----------------------------
+
+Some trains use the ETCS display to show other information, such as the state of the doors, the pantographs or the
+circuit breaker.
+
+.. image:: images/cabs-etcs-icons.png
+   :scale: 80 %
+
+To show a ``MultiStateDisplay`` control inside the display, use ``ORTSETCSPosition ( x y width height )``
+instead of ``Position``:
+
+* ``Position`` is the place in the cab. The control is drawn over the display, even if a menu is open.
+* ``ORTSETCSPosition`` is the place inside the display, in pixels of a 640x480 screen, regardless of the size of the
+  display in the cab. The control is part of the default window of the display, so it is covered when other windows
+  are opened and it is rotated together with the display.
+
+The images are defined by ``Graphic`` and ``States``, as in any other ``MultiStateDisplay``. All the states of a control
+are shown in the same place, so the image is replaced when the state changes. Use a transparent frame for the states
+where nothing has to be shown, and ``Style ( 1 )`` to make the image flash. For example, to show the alerter only when it
+requires attention::
+
+    MultiStateDisplay (
+        Type ( ALERTER_DISPLAY MULTI_STATE_DISPLAY )
+        ORTSETCSPosition ( 420 320 32 32 )
+        Graphic ( alerter.ace )
+        States ( 3 3 1
+            State ( Style ( 0 ) SwitchVal ( 0 ) )
+            State ( Style ( 1 ) SwitchVal ( 1 ) )
+            State ( Style ( 0 ) SwitchVal ( 2 ) )
+        )
+    )
+
+The image is centered and scaled to fit the area, keeping its proportions. Several controls can share the same position.
+If the display is divided in ``SpeedArea`` and ``PlanningArea``, the control is shown in the one that includes its position,
+using the coordinates of the full screen. If ``Position`` is also included, it is only used when the cab has no ETCS display.
+
 .. _cabs-battery:
 
 Battery

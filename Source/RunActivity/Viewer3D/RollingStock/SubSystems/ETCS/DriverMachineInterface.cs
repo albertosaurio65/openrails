@@ -1279,6 +1279,18 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             DMI = new DriverMachineInterface(locomotive, viewer, control);
         }
 
+        /// <summary>
+        /// Add a cab control to the default window
+        /// </summary>
+        /// <returns>False if its position is outside the area shown in this display</returns>
+        public bool AddIcon(CabViewDiscreteRenderer icon, Rectangle position)
+        {
+            if (DMI.CurrentDMIMode == DMIMode.PlanningArea) position.X -= 334 - DMI.RightAreaX;
+            if (!new Rectangle(0, 0, DMI.Width, DMI.Height).Contains(position)) return false;
+            DMI.ETCSDefaultWindow.AddToLayout(new CabIconArea(icon, position.Width, position.Height, DMI), position.Location);
+            return true;
+        }
+
         public override void PrepareFrame(RenderFrame frame, ElapsedTime elapsedTime)
         {
             if (!IsPowered && Control.HideIfDisabled)

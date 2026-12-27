@@ -98,6 +98,13 @@ The physical keys can be added to the cab with controls ``ORTS_ETCS_F1`` to ``OR
 
 In 2D cabs, the display can be rotated around its upper left corner adding ``ORTSAngle ( number )``
 to the ``ScreenDisplay`` block. The angle is in degrees, and positive values produce counterclockwise rotation.
+If the display is not seen from the front, its lateral sides may be more or less tilted than the upper and lower ones.
+In that case, add ``ORTSSkew ( number )`` with the difference between both angles. For example, if the upper side is rotated
+3 degrees clockwise and the lateral sides are rotated 8 degrees clockwise::
+
+    ORTSAngle ( -3 )
+    ORTSSkew ( -5 )
+
 The display is not rotated while it is enlarged with the right mouse button.
 
 Use the ``MaxVisibleSpeed`` to set the highest speed displayed as a number, 

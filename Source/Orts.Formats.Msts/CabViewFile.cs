@@ -1584,6 +1584,7 @@ namespace Orts.Formats.Msts
         public readonly Dictionary<string, string> CustomParameters = new Dictionary<string, string>();
 
         public float Rotation { get; set; }
+        public float Skew { get; set; }
 
         public CVCScreen()
         {
@@ -1598,6 +1599,7 @@ namespace Orts.Formats.Msts
                 new STFReader.TokenProcessor("graphic", ()=>{ ParseGraphic(stf, basepath); }),
                 new STFReader.TokenProcessor("units", ()=>{ ParseUnits(stf); }),
                 new STFReader.TokenProcessor("parameters", ()=>{ ParseCustomParameters(stf); }),
+                new STFReader.TokenProcessor("ortsskew", () =>{ Skew = ParseRotation(stf); }),
                 new STFReader.TokenProcessor("ortsangle", () =>{ Rotation = ParseRotation(stf); }),
                 new STFReader.TokenProcessor("disablediflowvoltagepowersupplyoff", ()=>{ ParseDisabledIfLowVoltagePowerSupplyOff(stf); }),
                 new STFReader.TokenProcessor("disabledifcabpowersupplyoff", ()=>{ ParseDisabledIfCabPowerSupplyOff(stf); }),

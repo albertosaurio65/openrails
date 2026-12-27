@@ -104,6 +104,10 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         /// Angle of the display in 2D cabs, in radians. It is rotated around its upper left corner.
         /// </summary>
         public float Rotation;
+        /// <summary>
+        /// Additional angle of the lateral sides, for displays that are not seen from the front
+        /// </summary>
+        public float Skew;
         public Matrix? DrawTransform { get; private set; }
         public DMIWindow ActiveWindow;
         DMIButton ActiveButton;
@@ -359,6 +363,17 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
             }
         }
 
+        /// <summary>
+        /// Get the rotation and skew of the display around its upper left corner
+        /// </summary>
+        public Matrix GetOrientation()
+        {
+            var matrix = Matrix.CreateRotationZ(Rotation);
+            matrix.M21 = -(float)Math.Sin(Rotation + Skew);
+            matrix.M22 = (float)Math.Cos(Rotation + Skew);
+            return matrix;
+        }
+
         public void Draw(SpriteBatch spriteBatch, Point position)
         {
             if (ColorTexture == null)
@@ -366,8 +381,8 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                 ColorTexture = new Texture2D(spriteBatch.GraphicsDevice, 1, 1);
                 ColorTexture.SetData(new[] { Color.White });
             }
-            if (Rotation == 0) DrawTransform = null;
-            else DrawTransform = Matrix.CreateTranslation(-position.X, -position.Y, 0) * Matrix.CreateRotationZ(Rotation) * Matrix.CreateTranslation(position.X, position.Y, 0);
+            if (Rotation == 0 && Skew == 0) DrawTransform = null;
+            else DrawTransform = Matrix.CreateTranslation(-position.X, -position.Y, 0) * GetOrientation() * Matrix.CreateTranslation(position.X, position.Y, 0);
             spriteBatch.End();
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.LinearWrap, null, null, null, DrawTransform); // TODO: Handle brightness via DMI shader
             if (!Active) return;
@@ -1286,12 +1301,14 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
                     DrawPosition.X -= DMI.Width / 2;
                     DrawPosition.Y -= DMI.Height / 2;
                     DMI.Rotation = 0;
+                    DMI.Skew = 0;
                     DMI.ETCSDefaultWindow.BackgroundColor = ColorBackground;
                 }
                 else
                 {
                     DMI.SizeTo(DrawPosition.Width, DrawPosition.Height);
                     DMI.Rotation = (Control as CVCScreen).Rotation;
+                    DMI.Skew = (Control as CVCScreen).Skew;
                     DMI.ETCSDefaultWindow.BackgroundColor = Color.Transparent;
                 }
             }
@@ -1304,7 +1321,7 @@ namespace Orts.Viewer3D.RollingStock.Subsystems.ETCS
         Point GetMousePosition()
         {
             var position = new Vector2(UserInput.MouseX - DrawPosition.X, UserInput.MouseY - DrawPosition.Y);
-            if (DMI.Rotation != 0) position = Vector2.Transform(position, Matrix.CreateRotationZ(-DMI.Rotation));
+            if (DMI.Rotation != 0 || DMI.Skew != 0) position = Vector2.Transform(position, Matrix.Invert(DMI.GetOrientation()));
             return new Point((int)(position.X / DMI.Scale), (int)(position.Y / DMI.Scale));
         }
 

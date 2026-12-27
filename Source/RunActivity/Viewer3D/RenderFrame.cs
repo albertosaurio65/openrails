@@ -219,7 +219,15 @@ namespace Orts.Viewer3D
 
 		public void Sort(IComparer<RenderItem> comparer)
 		{
-			Array.Sort(Items, 0, ItemCount, comparer);
+			try
+			{
+				Array.Sort(Items, 0, ItemCount, comparer);
+			}
+			catch (ArgumentException)
+			{
+				// The comparer is not transitive (1mm tolerance, water levels), so some scenes can't be sorted.
+				// All the items are still there, only their order may be wrong for this frame.
+			}
 		}
 
 		#region IList<RenderItem> Members

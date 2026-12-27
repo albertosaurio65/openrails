@@ -2352,6 +2352,7 @@ namespace Orts.Viewer3D.RollingStock
         {
             if (ControlDiscrete.ControlType.Type == CABViewControlTypes.ORTS_TCS) return Locomotive.TrainControlSystem.GetDisplayString(ControlDiscrete.ControlType.Id);
             if (ControlDiscrete.ControlType.Type == CABViewControlTypes.ORTS_POWER_SUPPLY && Locomotive.LocomotivePowerSupply is ScriptedLocomotivePowerSupply supply) return supply.GetDisplayString(ControlDiscrete.ControlType.Id);
+            if (ControlDiscrete.ControlType.Type == CABViewControlTypes.ORTS_ETCS_F || ControlDiscrete.ControlType.Type == CABViewControlTypes.ORTS_ETCS_H) return "ETCS " + ControlDiscrete.ControlType.ToString().Substring("ORTS_ETCS_".Length);
             return GetControlType().ToString();
         }
 

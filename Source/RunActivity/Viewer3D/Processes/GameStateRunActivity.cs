@@ -111,10 +111,10 @@ namespace Orts.Viewer3D.Processes
 
         internal override void Dispose()
         {
-            Loading.Dispose();
-            LoadingScreen.Dispose();
-            LoadingBar.Dispose();
-            TimetableLoadingBar.Dispose();
+            Loading?.Dispose();
+            LoadingScreen?.Dispose();
+            LoadingBar?.Dispose();
+            TimetableLoadingBar?.Dispose();
             base.Dispose();
         }
 

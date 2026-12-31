@@ -31,11 +31,6 @@ namespace Orts.MultiPlayer
 		public void Stop()
 		{
 			tcpListener.Stop();
-			listenThread.Abort();
-			foreach (OnlinePlayer p in Server.Players)
-			{
-				p.thread.Abort();
-			}
 		}
 
 		public ServerComm(Server s, int port)
@@ -44,6 +39,7 @@ namespace Orts.MultiPlayer
 			this.tcpListener = new TcpListener(IPAddress.Any, port);
 			this.listenThread = new Thread(new ThreadStart(ListenForClients));
             this.listenThread.Name = "Multiplayer Server";
+            this.listenThread.IsBackground = true;
 			this.listenThread.Start();
 		}
 
@@ -69,6 +65,7 @@ namespace Orts.MultiPlayer
 				//with connected client
 				Thread clientThread = new Thread(new ParameterizedThreadStart(player.Receive));
 				clientThread.Name = "Multiplayer Server-Client";// +count;
+				clientThread.IsBackground = true;
 				player.thread = clientThread;
 				clientThread.Start(client);
 			}

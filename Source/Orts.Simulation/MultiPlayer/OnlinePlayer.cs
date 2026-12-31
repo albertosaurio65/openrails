@@ -149,7 +149,7 @@ namespace Orts.MultiPlayer
 				catch (SameNameError)
 				{
 					Client.Close();
-					thread.Abort();
+					return;
 				}
 				catch (Exception)
 				{
@@ -183,7 +183,6 @@ namespace Orts.MultiPlayer
 			}
 			MPManager.Instance().AddRemovedPlayer(this);//add this player to be removed
 			MPManager.BroadCast((new MSGQuit(this.Username)).ToString());
-			thread.Abort();
 		}
 
         public void Save(BinaryWriter outf)

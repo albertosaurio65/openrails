@@ -43,7 +43,6 @@ namespace Orts.MultiPlayer
 			try
 			{
 				client.Close();
-				listenThread.Abort();
 			}
 			catch (Exception) { }
 		}
@@ -72,6 +71,7 @@ namespace Orts.MultiPlayer
 
 			listenThread = new Thread(new ParameterizedThreadStart(this.Receive));
 			listenThread.Name = "Multiplayer Client-Server";
+			listenThread.IsBackground = true;
 			listenThread.Start(client);
 
 		}
@@ -129,7 +129,7 @@ namespace Orts.MultiPlayer
                         MPManager.Simulator.Confirmer.Error(MPManager.Catalog.GetString("Connection to the server is lost, will play as single mode"));
                     MPManager.Client = null;
 					tcpClient.Close();
-					listenThread.Abort();
+					return;
 				}
 				catch (Exception e)
 				{
@@ -158,7 +158,6 @@ namespace Orts.MultiPlayer
 
             MPManager.Client = null;
 			tcpClient.Close();
-			listenThread.Abort();
 		}
 
 		private object lockObj = new object();

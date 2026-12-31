@@ -247,16 +247,20 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
         }
         public class FieldDataArea : DMIButton
         {
-            TextPrimitive Data;
+            const int DigitsPerLine = 8;
+            string DataText = "";
+            Color DataColor = Color.Transparent;
+            List<TextPrimitive> Data = new List<TextPrimitive>();
             readonly int FontHeightDataField = 12;
+            readonly bool HasLabel;
             public bool CursorVisible;
             Rectangle Cursor;
             int CursorIndex;
             public FieldDataArea(string name, bool hasLabel, DriverMachineInterface dmi) : base(name, true, null, hasLabel ? 102 : (dmi.IsSoftLayout ? 266 : 306), 50, dmi)
             {
-                Data = new TextPrimitive(new Point(10, (Height - FontHeightDataField) / 2), Color.Transparent, "", null);
+                HasLabel = hasLabel;
                 Enabled = true;
-                SetFont();
+                SetLines();
             }
             public override void Draw(SpriteBatch spriteBatch, Point drawPosition)
             {
@@ -272,41 +276,50 @@ namespace Orts.Viewer3D.RollingStock.SubSystems.ETCS
                     DrawIntRectangle(spriteBatch, drawPosition, Cursor.X, Cursor.Y, Cursor.Width, Cursor.Height, Color.Black);
                 }
 
-                int x = drawPosition.X + (int)Math.Round(Data.Position.X * Scale);
-                int y = drawPosition.Y + (int)Math.Round(Data.Position.Y * Scale);
-                Data.Draw(spriteBatch, new Point(x, y));
+                foreach (var text in Data) DrawText(spriteBatch, drawPosition, text);
             }
             public override void ScaleChanged()
             {
                 base.ScaleChanged();
-                SetFont();
+                SetLines();
                 UpdateCursor(CursorIndex);
             }
             public void SetText(string text, Color color)
             {
-                Data.Text = text ?? "";
-                Data.Color = color;
+                DataText = text ?? "";
+                DataColor = color;
+                SetLines();
             }
+            // Long numbers (e.g. RBC phone number) are divided in two lines, with groups of 4 digits
+            bool Divided => HasLabel && DataText.Length > DigitsPerLine && DataText.All(char.IsDigit);
+            static string GroupDigits(string line) => line.Length > 4 ? line.Insert(4, " ") : line;
+            void SetLines()
+            {
+                var font = GetFont(FontHeightDataField);
+                var lines = new List<string>();
+                for (int i = 0; Divided && i < DataText.Length; i += DigitsPerLine)
+                {
+                    lines.Add(GroupDigits(DataText.Substring(i, Math.Min(DigitsPerLine, DataText.Length - i))));
+                }
+                if (lines.Count == 0) lines.Add(DataText);
+                Data = lines.Select((line, i) => new TextPrimitive(new Point(10, GetLineY(i, lines.Count)), DataColor, line, font)).ToList();
+            }
+            int GetLineY(int line, int count) => (Height - FontHeightDataField) / 2 + FontHeightDataField * (2 * line - count + 1);
             public void UpdateCursor(int cursorIndex)
             {
                 CursorIndex = cursorIndex;
-                float length;
-                float charlength;
-                if (cursorIndex >= Data.Text.Length)
+                int line = 0;
+                string previous = DataText.Substring(0, Math.Min(cursorIndex, DataText.Length));
+                if (Divided)
                 {
-                    length = Data.Font.MeasureString(Data.Text) / Scale;
-                    charlength = Data.Font.MeasureString("8") / Scale;
+                    line = Math.Min(previous.Length / DigitsPerLine, Data.Count - 1);
+                    previous = previous.Substring(line * DigitsPerLine);
+                    previous = previous.Length == 4 ? previous + " " : GroupDigits(previous);
                 }
-                else
-                {
-                    length = Data.Font.MeasureString(Data.Text.Substring(0, cursorIndex)) / Scale;
-                    charlength = Data.Font.MeasureString(Data.Text[cursorIndex].ToString()) / Scale;
-                }
-                Cursor = new Rectangle(10 + (int)length, (Height + FontHeightDataField) / 2 + 3, (int)charlength, 1);
-            }
-            void SetFont()
-            {
-                Data.Font = GetFont(FontHeightDataField);
+                var font = Data[line].Font;
+                float length = font.MeasureString(previous) / Scale;
+                float charlength = font.MeasureString(cursorIndex < DataText.Length ? DataText[cursorIndex].ToString() : "8") / Scale;
+                Cursor = new Rectangle(10 + (int)length, GetLineY(line, Data.Count) + FontHeightDataField + 3, (int)charlength, 1);
             }
         }
         public DataEntryField(DMIDataEntryValue field, int index, DataEntryWindow window, bool singleField)
